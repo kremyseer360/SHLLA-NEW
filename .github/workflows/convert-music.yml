@@ -1,0 +1,119 @@
+name: Auto-Convert Music (M4A)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'public/music/**'
+  workflow_dispatch:
+
+concurrency:
+  group: convert-music-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  convert-music:
+    name: Compress uploaded audio to lightweight M4A
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Check for unconverted audio files
+        id: check
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+
+          music_dir = Path("public/music")
+          exts = {".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".webm"}
+          need = False
+          if music_dir.exists():
+              for f in music_dir.iterdir():
+                  if not f.is_file() or f.name.startswith("."):
+                      continue
+                  ext = f.suffix.lower()
+                  if ext not in exts:
+                      continue
+                  if ext != ".m4a" or f.stat().st_size >= 1_000_000:
+                      need = True
+                      break
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"need_convert={'true' if need else 'false'}\n")
+          print(f"need_convert={need}")
+          PY
+
+      - name: Install ffmpeg
+        if: steps.check.outputs.need_convert == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Convert audio files to 64kbps AAC (.m4a)
+        if: steps.check.outputs.need_convert == 'true'
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+
+          music_dir = Path("public/music")
+          exts = {".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".webm"}
+          changed = 0
+
+          for src in sorted(music_dir.iterdir()):
+              if not src.is_file() or src.name.startswith("."):
+                  continue
+              ext = src.suffix.lower()
+              if ext not in exts:
+                  continue
+              orig_size = src.stat().st_size
+              if ext == ".m4a" and orig_size < 1_000_000:
+                  continue
+              tmp = src.with_name(f".__opt_{src.stem}.m4a")
+              cmd = [
+                  "ffmpeg", "-y", "-i", str(src),
+                  "-vn", "-c:a", "aac", "-b:a", "64k",
+                  "-ac", "2", "-ar", "44100", "-movflags", "+faststart",
+                  str(tmp),
+              ]
+              res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              if res.returncode == 0 and tmp.exists():
+                  new_size = tmp.stat().st_size
+                  target = src.with_suffix(".m4a")
+                  if new_size > 0 and new_size < orig_size:
+                      if target != src:
+                          src.unlink()
+                      tmp.replace(target)
+                      changed += 1
+                      print(f"Converted {src.name} -> {target.name} ({orig_size//1024}KB -> {new_size//1024}KB)")
+                  elif ext != ".m4a":
+                      # Already compact, still normalize to .m4a only if clearly smaller or keep original
+                      tmp.unlink(missing_ok=True)
+                      print(f"Kept {src.name} (original already smaller: {orig_size//1024}KB)")
+                  else:
+                      tmp.unlink(missing_ok=True)
+                      print(f"Kept {src.name} (already optimal: {orig_size//1024}KB)")
+              else:
+                  tmp.unlink(missing_ok=True)
+                  print(f"Skipped {src.name} (ffmpeg error)")
+
+          print(f"Total converted files: {changed}")
+          PY
+
+      - name: Commit converted M4A files back to repository
+        if: steps.check.outputs.need_convert == 'true'
+        run: |
+          if [ -z "$(git status --porcelain public/music)" ]; then
+            echo "No files changed after conversion — nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A public/music
+          git commit -m "chore(music): convert uploaded audio to compact m4a [skip ci]"
+          git push

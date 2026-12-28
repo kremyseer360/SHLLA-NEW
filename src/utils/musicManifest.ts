@@ -21,7 +21,14 @@ export function formatTrackDisplayName(filename: string, fallbackIndex = 1): str
 export function isSafeTrackUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith('/music/')) return true;
+  if (
+    trimmed.startsWith('/') &&
+    !trimmed.startsWith('//') &&
+    !trimmed.includes('..') &&
+    /^\/(?:[^/?#]+\/)*music\/[^?#]+$/i.test(trimmed)
+  ) {
+    return true;
+  }
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';
@@ -74,7 +81,12 @@ export function normalizeManifestTracks(raw: unknown): TrackItem[] {
 
 export async function fetchBundledTracks(): Promise<TrackItem[]> {
   try {
-    const res = await fetch('/music/manifest.json', { cache: 'no-store' });
+    const rawBase =
+      (typeof import.meta !== 'undefined' &&
+        (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ||
+      '/';
+    const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+    const res = await fetch(`${base}music/manifest.json`, { cache: 'no-store' });
     if (!res.ok) return [];
     const data: unknown = await res.json();
     return normalizeManifestTracks(data);

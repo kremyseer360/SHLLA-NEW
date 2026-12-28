@@ -21,9 +21,12 @@ test('inferAudioMime maps common audio extensions cleanly', () => {
   assert.equal(inferAudioMime('track.wav'), 'audio/wav');
 });
 
-test('isSafeTrackUrl allows /music/ and http(s) and blocks unsafe schemes', () => {
+test('isSafeTrackUrl allows /music/, subpath /<repo>/music/, and http(s) and blocks unsafe schemes', () => {
   assert.equal(isSafeTrackUrl('/music/song.m4a'), true);
+  assert.equal(isSafeTrackUrl('/shilla-plus/music/song.m4a'), true);
   assert.equal(isSafeTrackUrl('https://cdn.example.com/song.m4a'), true);
+  assert.equal(isSafeTrackUrl('//evil.com/music/song.m4a'), false);
+  assert.equal(isSafeTrackUrl('/../music/song.m4a'), false);
   assert.equal(isSafeTrackUrl('javascript:alert(1)'), false);
   assert.equal(isSafeTrackUrl('data:audio/mpeg;base64,abc'), false);
 });

@@ -20,6 +20,7 @@ import {
   LuxuryHeartIcon,
   LuxurySpadeIcon,
 } from './LuxuryIcons';
+import { PWAInstallButton } from './PWAControls';
 
 interface HomeLoungeProps {
   state: ShillaAppState;
@@ -147,7 +148,7 @@ export function HomeLounge({
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="flex items-start gap-4 max-w-2xl">
             <img
-              src="/assets/aistudio/icon-512_89c4aa39.png"
+              src={`${import.meta.env.BASE_URL}icons/icon-512.png`}
               alt="شِلّة بلس"
               className="hero-icon-3d w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover shadow-2xl ring-1 ring-white/25 shrink-0"
             />
@@ -168,11 +169,11 @@ export function HomeLounge({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto shrink-0">
             <button
               type="button"
               onClick={() => onNavigate('trix')}
-              className="h-11 px-5 rounded-xl btn-gold-3d font-bold text-sm flex items-center gap-2 cursor-pointer"
+              className="flex-1 md:flex-none justify-center h-11 px-5 rounded-xl btn-gold-3d font-bold text-sm flex items-center gap-2 cursor-pointer"
             >
               <Crown className="w-4 h-4" />
               <span>ابدأ تركس</span>
@@ -180,11 +181,12 @@ export function HomeLounge({
             <button
               type="button"
               onClick={onOpenNames}
-              className="h-11 px-4 rounded-xl bg-white/10 hover:bg-white/18 backdrop-blur-md border border-white/20 text-white font-semibold text-sm flex items-center gap-2 transition active:scale-[0.97] cursor-pointer"
+              className="flex-1 md:flex-none justify-center h-11 px-4 rounded-xl bg-white/10 hover:bg-white/18 backdrop-blur-md border border-white/20 text-white font-semibold text-sm flex items-center gap-2 transition active:scale-[0.97] cursor-pointer"
             >
               <Users className="w-4 h-4" />
               <span>تعديل الأسماء</span>
             </button>
+            <PWAInstallButton compact className="lg:hidden w-full sm:w-auto h-11 px-4" />
           </div>
         </div>
 

@@ -1,0 +1,104 @@
+name: Deploy PWA (GitHub Pages)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build & Deploy iPhone PWA to GitHub Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps --no-audit --no-fund
+          fi
+
+      - name: Compress bundled music (public/music/) if present
+        run: |
+          shopt -s nullglob nocaseglob
+          FILES=(public/music/*.mp3 public/music/*.wav public/music/*.flac public/music/*.ogg public/music/*.opus public/music/*.m4a public/music/*.aac public/music/*.webm)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "No bundled audio files found — skipping compression."
+            exit 0
+          fi
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          fi
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+
+          music_dir = Path("public/music")
+          exts = {".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".webm"}
+          for src in sorted(music_dir.iterdir()):
+              if not src.is_file() or src.suffix.lower() not in exts:
+                  continue
+              orig_size = src.stat().st_size
+              if src.suffix.lower() == ".m4a" and orig_size < 1_000_000:
+                  continue
+              tmp = src.with_name(f".__opt_{src.stem}.m4a")
+              cmd = [
+                  "ffmpeg", "-y", "-i", str(src),
+                  "-vn", "-c:a", "aac", "-b:a", "64k",
+                  "-ac", "2", "-ar", "44100", "-movflags", "+faststart",
+                  str(tmp),
+              ]
+              res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              if res.returncode == 0 and tmp.exists():
+                  new_size = tmp.stat().st_size
+                  if new_size > 0 and new_size < orig_size:
+                      target = src.with_suffix(".m4a")
+                      if target != src:
+                          src.unlink()
+                      tmp.replace(target)
+                      print(f"Compressed {src.name}: {orig_size//1024}KB -> {new_size//1024}KB")
+                  else:
+                      tmp.unlink(missing_ok=True)
+                      print(f"Kept {src.name} (already smaller: {orig_size//1024}KB)")
+              else:
+                  tmp.unlink(missing_ok=True)
+                  print(f"Skipped {src.name} (ffmpeg error)")
+          PY
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Build PWA with repository subpath
+        env:
+          VITE_BASE: /${{ github.event.repository.name }}/
+        run: npm run build
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

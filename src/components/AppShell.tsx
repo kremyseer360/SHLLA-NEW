@@ -118,7 +118,7 @@ export function AppShell({
       <aside className="sidebar-glass hidden lg:flex flex-col w-64 shrink-0 border-l border-[#e8b84b]/18 sticky top-0 h-screen z-10">
         <div className="p-5 flex items-center gap-3 border-b border-[var(--border-hairline)]">
           <img
-            src="/icons/icon-192.png"
+            src={`${import.meta.env.BASE_URL}icons/icon-192.png`}
             alt="شِلّة بلس"
             className="w-11 h-11 rounded-2xl object-cover shadow-md"
           />
@@ -291,7 +291,7 @@ export function AppShell({
               className="lg:hidden flex items-center gap-2 min-w-0 cursor-pointer"
             >
               <img
-                src="/icons/icon-192.png"
+                src={`${import.meta.env.BASE_URL}icons/icon-192.png`}
                 alt="شِلّة بلس"
                 className="w-8 h-8 rounded-xl object-cover shrink-0"
               />

@@ -18,7 +18,8 @@ function inferMime(filename: string): string {
   return 'audio/mpeg';
 }
 
-function buildMusicManifest(musicDir: string) {
+function buildMusicManifest(musicDir: string, basePath = '/') {
+  const normalizedBase = basePath.endsWith('/') ? basePath : `${basePath}/`;
   const entries: Array<{
     id: string;
     name: string;
@@ -47,7 +48,7 @@ function buildMusicManifest(musicDir: string) {
         mimeType: inferMime(fileName),
         addedAt: idx,
         source: 'bundled',
-        url: `/music/${encodeURIComponent(fileName)}`,
+        url: `${normalizedBase}music/${encodeURIComponent(fileName)}`,
       });
     });
 
@@ -86,7 +87,10 @@ function buildMusicManifest(musicDir: string) {
 }
 
 export default defineConfig(() => {
+  const rawBase = process.env.VITE_BASE || '/';
+  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
   return {
+    base,
     plugins: [
       react(),
       tailwindcss(),
@@ -99,12 +103,12 @@ export default defineConfig(() => {
           'icons/apple-touch-icon.png',
         ],
         manifest: {
-          id: '/',
+          id: base,
           name: 'شِلّة بلس | SHILLA PLUS',
           short_name: 'شِلّة بلس',
           description: 'حاسبة وجلسة ألعاب الورق الحديثة — تركس وكمبلكس وطرنيب سوري 41 وعادي مع مزامنة مشفّرة وأرشيف أوفلاين.',
-          start_url: '/',
-          scope: '/',
+          start_url: base,
+          scope: base,
           display: 'standalone',
           orientation: 'portrait',
           dir: 'rtl',
@@ -113,19 +117,19 @@ export default defineConfig(() => {
           background_color: '#000000',
           icons: [
             {
-              src: '/icons/icon-192.png',
+              src: `${base}icons/icon-192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/icons/icon-512.png',
+              src: `${base}icons/icon-512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/icons/icon-maskable-512.png',
+              src: `${base}icons/icon-maskable-512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -152,6 +156,26 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'gstatic-fonts-cache',
                 expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: /\/music\/manifest\.json$/i,
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'shilla-music-manifest-cache',
+                networkTimeoutSeconds: 4,
+                expiration: { maxEntries: 2, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: /\/music\/.+\.(m4a|mp3|ogg|opus|wav|aac|flac|webm)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'shilla-music-audio-cache',
+                rangeRequests: true,
+                expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 90 },
                 cacheableResponse: { statuses: [0, 200] },
               },
             },
@@ -186,7 +210,7 @@ export default defineConfig(() => {
         name: 'shilla-music-manifest',
         configureServer(server) {
           server.middlewares.use('/music/manifest.json', (_req, res) => {
-            const manifest = buildMusicManifest(path.resolve(__dirname, 'public/music'));
+            const manifest = buildMusicManifest(path.resolve(__dirname, 'public/music'), base);
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
             res.setHeader('Cache-Control', 'no-store');
             res.end(JSON.stringify(manifest));
@@ -196,7 +220,7 @@ export default defineConfig(() => {
           if (error) return;
           const musicDir = path.resolve(__dirname, 'public/music');
           const outDir = path.resolve(__dirname, 'dist/music');
-          const manifest = buildMusicManifest(musicDir);
+          const manifest = buildMusicManifest(musicDir, base);
           fs.mkdirSync(outDir, {recursive: true});
           fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest), 'utf-8');
         },
