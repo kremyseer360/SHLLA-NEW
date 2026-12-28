@@ -1,0 +1,262 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Hardened Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSquadCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 20 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidAvatar(val) {
+      return val is string && val in ['spade', 'heart', 'diamond', 'club', 'crown', 'gem'];
+    }
+
+    function isValidListOrEmpty(val, maxLen) {
+      return val is list && val.size() <= maxLen && (val.size() == 0 || val[0] is map);
+    }
+
+    function isValidMemberUids(val) {
+      return val is list && val.size() >= 1 && val.size() <= 10 && val[0] is string && val[0].size() <= 128;
+    }
+
+    // ---- Validation Blueprints (Anti-Update-Gap) ----
+    function isValidUserProfile(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 40
+        && data.handle is string
+        && data.handle.size() <= 32
+        && isValidAvatar(data.avatar)
+        && data.syncCode is string
+        && data.syncCode.size() >= 4
+        && data.syncCode.size() <= 20
+        && data.syncCode.matches('^[A-Z0-9\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSnapshot(data, userId) {
+      return data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.appVersion is string
+        && data.appVersion.size() >= 1
+        && data.appVersion.size() <= 20
+        && data.activeTable is string
+        && data.activeTable in ['table1', 'table2']
+        && data.theme is string
+        && data.theme in ['dark', 'light']
+        && data.palette is string
+        && data.palette in ['emerald', 'ruby', 'sapphire', 'amoled']
+        && data.tables is map
+        && data.tables.keys().hasAll(['table1', 'table2'])
+        && data.tables.keys().hasOnly(['table1', 'table2'])
+        && isValidListOrEmpty(data.challenges, 40)
+        && data.champions is map
+        && data.champions.size() <= 64
+        && isValidListOrEmpty(data.archive, 200)
+        && isValidListOrEmpty(data.debts, 200)
+        && data.sync is map
+        && data.sync.size() <= 16
+        && data.draw is map
+        && data.draw.size() <= 16
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedSquad(data) {
+      return data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.squadName is string
+        && data.squadName.size() >= 1
+        && data.squadName.size() <= 40
+        && isValidMemberUids(data.memberUids)
+        && data.ownerId in data.memberUids
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 40
+        && data.appVersion is string
+        && data.appVersion.size() >= 1
+        && data.appVersion.size() <= 20
+        && data.activeTable is string
+        && data.activeTable in ['table1', 'table2']
+        && data.tables is map
+        && data.tables.keys().hasAll(['table1', 'table2'])
+        && data.tables.keys().hasOnly(['table1', 'table2'])
+        && isValidListOrEmpty(data.challenges, 40)
+        && data.champions is map
+        && data.champions.size() <= 64
+        && isValidListOrEmpty(data.archive, 200)
+        && isValidListOrEmpty(data.debts, 200)
+        && data.draw is map
+        && data.draw.size() <= 16
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- /users/{userId}: Owner-only profile ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && incoming().keys().hasAll(['ownerId', 'displayName', 'handle', 'avatar', 'syncCode', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'displayName', 'handle', 'avatar', 'syncCode', 'createdAt', 'updatedAt'])
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handle', 'avatar', 'syncCode', 'updatedAt']);
+
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+
+      // ---- /users/{userId}/snapshots/{snapshotId}: Owner-only cloud backup ----
+      match /snapshots/{snapshotId} {
+        allow get: if isValidId(userId) && isValidId(snapshotId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && snapshotId == 'main'
+          && isOwner(userId)
+          && incoming().keys().hasAll(['ownerId', 'appVersion', 'activeTable', 'theme', 'palette', 'tables', 'challenges', 'champions', 'archive', 'debts', 'sync', 'draw', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'appVersion', 'activeTable', 'theme', 'palette', 'tables', 'challenges', 'champions', 'archive', 'debts', 'sync', 'draw', 'createdAt', 'updatedAt'])
+          && isValidUserSnapshot(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && snapshotId == 'main'
+          && isOwner(userId)
+          && isValidUserSnapshot(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'appVersion', 'activeTable', 'theme', 'palette',
+            'tables', 'challenges', 'champions', 'archive', 'debts', 'sync', 'draw', 'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow delete: if isVerified() && isValidId(userId) && snapshotId == 'main' && isOwner(userId);
+      }
+    }
+
+    // ---- /sharedSquads/{squadCode}: Code-based shared squad (max 10 verified members) ----
+    match /sharedSquads/{squadCode} {
+      // No list scraping: clients must know the exact share code
+      allow list: if false;
+      allow get: if isVerified() && isValidSquadCode(squadCode);
+
+      allow create: if isVerified()
+        && isValidSquadCode(squadCode)
+        && incoming().keys().hasAll([
+          'ownerId', 'squadName', 'memberUids', 'updatedBy',
+          'appVersion', 'activeTable', 'tables', 'challenges', 'champions',
+          'archive', 'debts', 'draw', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'squadName', 'memberUids', 'updatedBy',
+          'appVersion', 'activeTable', 'tables', 'challenges', 'champions',
+          'archive', 'debts', 'draw', 'createdAt', 'updatedAt'
+        ])
+        && isValidSharedSquad(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().memberUids.size() == 1
+        && incoming().memberUids[0] == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidSquadCode(squadCode)
+        && isValidSharedSquad(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Join squad using exact share code (append own UID only)
+          (
+            !(request.auth.uid in existing().memberUids)
+            && request.auth.uid in incoming().memberUids
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+          )
+          ||
+          // Action 2: Current member syncs shared tables / archive / debts / names
+          (
+            request.auth.uid in existing().memberUids
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'squadName', 'updatedBy', 'appVersion', 'activeTable',
+              'tables', 'challenges', 'champions', 'archive', 'debts', 'draw', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 3: Non-owner member leaves squad (remove own UID only)
+          (
+            request.auth.uid in existing().memberUids
+            && request.auth.uid != existing().ownerId
+            && !(request.auth.uid in incoming().memberUids)
+            && existing().memberUids.hasAll(incoming().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() - 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerified() && isValidSquadCode(squadCode) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

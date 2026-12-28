@@ -1,0 +1,24 @@
+{
+  "appId": "com.techzone.shillaplus",
+  "appName": "شِلّة بلس",
+  "webDir": "dist",
+  "backgroundColor": "#000000",
+  "android": {
+    "backgroundColor": "#000000",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "backgroundColor": "#000000",
+    "contentInset": "automatic",
+    "preferredContentMode": "mobile"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "backgroundColor": "#06100e",
+      "launchShowDuration": 800,
+      "showSpinner": false
+    }
+  }
+}

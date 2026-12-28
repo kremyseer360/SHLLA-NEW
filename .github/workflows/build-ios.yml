@@ -1,0 +1,190 @@
+name: Build iOS App (IPA)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build Capacitor iOS Unsigned IPA
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Compress bundled music (public/music/) if present
+        run: |
+          shopt -s nullglob nocaseglob
+          FILES=(public/music/*.mp3 public/music/*.wav public/music/*.flac public/music/*.ogg public/music/*.opus public/music/*.m4a public/music/*.aac public/music/*.webm)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "No bundled audio files found — skipping compression."
+            exit 0
+          fi
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            brew install ffmpeg
+          fi
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+
+          music_dir = Path("public/music")
+          exts = {".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".webm"}
+          for src in sorted(music_dir.iterdir()):
+              if not src.is_file() or src.suffix.lower() not in exts:
+                  continue
+              orig_size = src.stat().st_size
+              if src.suffix.lower() == ".m4a" and orig_size < 1_000_000:
+                  continue
+              tmp = src.with_name(f".__opt_{src.stem}.m4a")
+              cmd = [
+                  "ffmpeg", "-y", "-i", str(src),
+                  "-vn", "-c:a", "aac", "-b:a", "64k",
+                  "-ac", "2", "-ar", "44100", "-movflags", "+faststart",
+                  str(tmp),
+              ]
+              res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              if res.returncode == 0 and tmp.exists():
+                  new_size = tmp.stat().st_size
+                  if new_size > 0 and new_size < orig_size:
+                      target = src.with_suffix(".m4a")
+                      if target != src:
+                          src.unlink()
+                      tmp.replace(target)
+                      print(f"Compressed {src.name}: {orig_size//1024}KB -> {new_size//1024}KB")
+                  else:
+                      tmp.unlink(missing_ok=True)
+                      print(f"Kept {src.name} (already smaller: {orig_size//1024}KB)")
+              else:
+                  tmp.unlink(missing_ok=True)
+                  print(f"Skipped {src.name} (ffmpeg error)")
+          PY
+
+      - name: Build web app (dist/)
+        run: npm run build
+
+      - name: Install Capacitor CLI & iOS platform
+        run: npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+
+      - name: Add iOS platform if missing
+        run: |
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+
+      - name: Sync web build with iOS
+        run: npx cap sync ios
+
+      - name: Patch Info.plist (Arabic name, QR camera, background audio, version)
+        run: |
+          PLIST="ios/App/App/Info.plist"
+          if [ -f "$PLIST" ]; then
+            /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'يستخدم التطبيق الكاميرا لمسح رمز QR والانضمام إلى غرفة الشلة.'" "$PLIST" 2>/dev/null \
+              || /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription 'يستخدم التطبيق الكاميرا لمسح رمز QR والانضمام إلى غرفة الشلة.'" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 'شِلّة بلس'" "$PLIST" 2>/dev/null \
+              || /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 'شِلّة بلس'" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string '17.0.0'" "$PLIST" 2>/dev/null \
+              || /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString '17.0.0'" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string '1700'" "$PLIST" 2>/dev/null \
+              || /usr/libexec/PlistBuddy -c "Set :CFBundleVersion '1700'" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST" 2>/dev/null \
+              || /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST" 2>/dev/null || true
+            if ! /usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$PLIST" 2>/dev/null | grep -q "audio"; then
+              /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "$PLIST" 2>/dev/null || true
+            fi
+          fi
+
+      - name: Generate opaque 1024x1024 iOS AppIcon
+        run: |
+          python3 - <<'PY'
+          import json
+          import subprocess
+          from pathlib import Path
+
+          src = Path("public/icons/icon-512.png")
+          icon_dir = Path("ios/App/App/Assets.xcassets/AppIcon.appiconset")
+          contents_path = icon_dir / "Contents.json"
+          if not src.exists() or not icon_dir.exists():
+              print("Icon source or AppIconset missing — skipping.")
+              raise SystemExit(0)
+
+          target_name = "AppIcon-512@2x.png"
+          if contents_path.exists():
+              data = json.loads(contents_path.read_text(encoding="utf-8"))
+              for img in data.get("images", []):
+                  if img.get("filename"):
+                      target_name = img["filename"]
+                      break
+          target = icon_dir / target_name
+          # Convert to opaque RGB 1024x1024 (no alpha channel) for strict iOS icon checks
+          try:
+              from PIL import Image
+              im = Image.open(src).convert("RGBA")
+              bg = Image.new("RGBA", im.size, (6, 16, 14, 255))
+              bg.alpha_composite(im)
+              rgb = bg.convert("RGB").resize((1024, 1024), Image.LANCZOS)
+              rgb.save(target, "PNG")
+              print(f"Generated opaque 1024x1024 icon via Pillow -> {target}")
+          except Exception:
+              subprocess.run(
+                  ["sips", "-z", "1024", "1024", "-s", "format", "png", str(src), "--out", str(target)],
+                  check=False,
+              )
+              print(f"Generated 1024x1024 icon via sips -> {target}")
+          PY
+
+      - name: Build Unsigned iOS Release (.app -> .ipa ready for sideloading)
+        working-directory: ios/App
+        run: |
+          TARGET_OPT="-project App.xcodeproj"
+          if [ -d "App.xcworkspace" ]; then
+            TARGET_OPT="-workspace App.xcworkspace"
+          fi
+          xcodebuild $TARGET_OPT \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            ENABLE_BITCODE=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+          APP_PATH="build/Build/Products/Release-iphoneos/App.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: App.app not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf Payload ../../ShillaPlus-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/App.app
+          # Strip any stray signature artifacts so AltStore / Sideloadly / eSign / Scarlet sign cleanly
+          rm -rf Payload/App.app/_CodeSignature Payload/App.app/embedded.mobileprovision
+          zip -r -y -q ../../ShillaPlus-unsigned.ipa Payload
+          rm -rf Payload
+          ls -lh ../../ShillaPlus-unsigned.ipa
+
+      - name: Upload Unsigned iOS IPA (AltStore / Sideloadly / SideStore / eSign ready)
+        uses: actions/upload-artifact@v4
+        with:
+          name: shilla-plus-ios-unsigned-ipa
+          path: ShillaPlus-unsigned.ipa
+          retention-days: 30

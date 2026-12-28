@@ -1,0 +1,933 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Archive,
+  Check,
+  Crown,
+  ListOrdered,
+  RotateCcw,
+  Share2,
+  ShieldAlert,
+  Undo2,
+} from 'lucide-react';
+import type {
+  GameMode,
+  HistoryEntry,
+  SelfDoubleRule,
+  TrixContract,
+  TrixState,
+} from '../types/shilla';
+import {
+  calculateBanatDeltas,
+  calculateCountContractDeltas,
+  calculateSheikhDeltas,
+  calculateTrixOrderDeltas,
+  getDefaultKingdomOrder,
+  TRIX_CONTRACTS,
+} from '../utils/gameRules';
+import { deleteHistoryEntry, editHistoryEntry, getDealerIndex } from '../utils/statsAndRounds';
+import { playSfx } from '../utils/sfx';
+import { CountStepper, DealerBadge, RoundHistoryList, Scoreboard4 } from './ScoreWidgets';
+
+const CONTRACT_LABELS: Record<TrixContract, string> = {
+  sheikh: 'شيخ الكبة',
+  banat: 'البنات',
+  dinari: 'الديناري',
+  latoosh: 'اللطوش',
+  trix: 'التركس',
+};
+
+interface TrixViewProps {
+  players: [string, string, string, string];
+  teams: [string, string];
+  state: TrixState;
+  onUpdate: (next: TrixState) => void;
+  onOpenOrderModal: () => void;
+  onOpenAdjust: (playerIdx: number) => void;
+  onOpenHistory: () => void;
+  onArchive: () => void;
+  onShare: () => void;
+  onChallengeEvent: (id: 'ch_sheikh' | 'ch_clean' | 'ch_trix1', playerName: string) => void;
+  sfxEnabled?: boolean;
+  onToast: (msg: string, tone?: 'ok' | 'err' | 'info') => void;
+}
+
+export function TrixView({
+  players,
+  teams,
+  state,
+  onUpdate,
+  onOpenOrderModal,
+  onOpenAdjust,
+  onOpenHistory,
+  onArchive,
+  onShare,
+  onChallengeEvent,
+  sfxEnabled = true,
+  onToast,
+}: TrixViewProps) {
+  const [starterIdx, setStarterIdx] = useState(0);
+  const [setupMode, setSetupMode] = useState<GameMode>(state.mode);
+  const [setupSelfRule, setSetupSelfRule] = useState<SelfDoubleRule>(state.selfDoubleRule);
+  const [setupBreakPenalty, setSetupBreakPenalty] = useState<boolean>(state.breakPenalty);
+
+  const [activeContract, setActiveContract] = useState<TrixContract>('sheikh');
+
+  // Sheikh input state
+  const [sheikhEater, setSheikhEater] = useState(0);
+  const [sheikhDoubled, setSheikhDoubled] = useState(false);
+  const [sheikhDoubler, setSheikhDoubler] = useState(1);
+
+  // Banat 4 queens input state
+  const [banatEntries, setBanatEntries] = useState<Array<{ eaterIdx: number; doubled: boolean; doublerIdx: number }>>([
+    { eaterIdx: 0, doubled: false, doublerIdx: 1 },
+    { eaterIdx: 1, doubled: false, doublerIdx: 2 },
+    { eaterIdx: 2, doubled: false, doublerIdx: 3 },
+    { eaterIdx: 3, doubled: false, doublerIdx: 0 },
+  ]);
+
+  // Dinari & Latoosh
+  const [dinariCounts, setDinariCounts] = useState<[number, number, number, number]>([0, 0, 0, 0]);
+  const [latooshCounts, setLatooshCounts] = useState<[number, number, number, number]>([0, 0, 0, 0]);
+
+  // Trix rank order
+  const [trixOrder, setTrixOrder] = useState<number[]>([]);
+
+  // Break trix
+  const [showBreakBox, setShowBreakBox] = useState(false);
+  const [breakPlayer, setBreakPlayer] = useState(0);
+  const [breakKingdom, setBreakKingdom] = useState(0);
+
+  const currentOwnerIdx = state.kingdomOrder[state.currentKingdomIdx] ?? 0;
+  const locked = state.lockedContracts[state.currentKingdomIdx] || [];
+  const totalContractsDone = useMemo(
+    () =>
+      Object.values(state.lockedContracts).reduce((acc, arr) => acc + arr.length, 0),
+    [state.lockedContracts]
+  );
+
+  const pickNextOpenContract = (lockedList: TrixContract[]) => {
+    const next = TRIX_CONTRACTS.find((c) => !lockedList.includes(c));
+    if (next) setActiveContract(next);
+  };
+
+  const commitContract = (
+    contract: TrixContract,
+    deltas: [number, number, number, number],
+    label: string,
+    note?: string
+  ) => {
+    const snapshot = {
+      scores: [...state.scores],
+      currentKingdomIdx: state.currentKingdomIdx,
+      lockedContracts: JSON.parse(JSON.stringify(state.lockedContracts)),
+      finished: state.finished,
+    };
+    const nextScores: [number, number, number, number] = [
+      state.scores[0] + deltas[0],
+      state.scores[1] + deltas[1],
+      state.scores[2] + deltas[2],
+      state.scores[3] + deltas[3],
+    ];
+    const nextLocked = {
+      ...state.lockedContracts,
+      [state.currentKingdomIdx]: [...locked, contract],
+    };
+    let nextKingdomIdx = state.currentKingdomIdx;
+    let finished = false;
+    if (nextLocked[state.currentKingdomIdx].length >= 5) {
+      if (state.currentKingdomIdx < 3) {
+        nextKingdomIdx += 1;
+        onToast(`اكتملت مملكة ${players[currentOwnerIdx]} — انتقلنا إلى ${players[state.kingdomOrder[nextKingdomIdx]]}`, 'info');
+      } else {
+        finished = true;
+        onToast('انتهت الممالك الأربع! يمكنك الأرشفة أو مشاركة النتيجة.', 'ok');
+      }
+    }
+    const entry: HistoryEntry = {
+      id: `tx_${Date.now()}`,
+      timestamp: Date.now(),
+      label,
+      kingdomOwner: currentOwnerIdx,
+      kingdomIndex: state.currentKingdomIdx,
+      contract,
+      deltas,
+      snapshot,
+      note,
+    };
+
+    onUpdate({
+      ...state,
+      scores: nextScores,
+      lockedContracts: nextLocked,
+      currentKingdomIdx: nextKingdomIdx,
+      history: [...state.history, entry],
+      finished,
+    });
+
+    pickNextOpenContract(nextLocked[nextKingdomIdx] || []);
+    playSfx(finished ? 'win' : 'save', sfxEnabled);
+    onToast(`تم تسجيل ${CONTRACT_LABELS[contract]}`, 'ok');
+  };
+
+  const handleSaveSheikh = () => {
+    const res = calculateSheikhDeltas({
+      eaterIdx: sheikhEater,
+      doubled: sheikhDoubled,
+      doublerIdx: sheikhDoubler,
+      mode: state.mode,
+      selfDoubleRule: state.selfDoubleRule,
+    });
+    commitContract(
+      'sheikh',
+      res.deltas,
+      `شيخ الكبة (${players[sheikhEater]}${sheikhDoubled ? ` · دبل ${players[sheikhDoubler]}` : ''})`
+    );
+    if (res.earnedSheikhChallenge && res.challengePlayerIdx !== null) {
+      onChallengeEvent('ch_sheikh', players[res.challengePlayerIdx]);
+    }
+    setSheikhDoubled(false);
+  };
+
+  const handleSaveBanat = () => {
+    const res = calculateBanatDeltas({
+      entries: banatEntries,
+      mode: state.mode,
+      selfDoubleRule: state.selfDoubleRule,
+    });
+    if (!res.ok) {
+      onToast(res.error || 'تحقق من إدخال البنات', 'err');
+      return;
+    }
+    commitContract('banat', res.deltas, 'البنات الأربع');
+  };
+
+  const handleSaveDinari = () => {
+    const res = calculateCountContractDeltas(dinariCounts, 10, 13);
+    if (!res.ok) {
+      onToast(res.error || 'مجموع الديناري غير صحيح', 'err');
+      return;
+    }
+    commitContract('dinari', res.deltas, 'الديناري');
+    if (res.cleanPlayers.length > 0) {
+      onChallengeEvent('ch_clean', players[res.cleanPlayers[0]]);
+    }
+    setDinariCounts([0, 0, 0, 0]);
+  };
+
+  const handleSaveLatoosh = () => {
+    const res = calculateCountContractDeltas(latooshCounts, 15, 13);
+    if (!res.ok) {
+      onToast(res.error || 'مجموع اللطوش غير صحيح', 'err');
+      return;
+    }
+    commitContract('latoosh', res.deltas, 'اللطوش');
+    if (res.cleanPlayers.length > 0) {
+      onChallengeEvent('ch_clean', players[res.cleanPlayers[0]]);
+    }
+    setLatooshCounts([0, 0, 0, 0]);
+  };
+
+  const handleSaveTrix = () => {
+    if (trixOrder.length !== 4) {
+      onToast('اختر ترتيب جميع اللاعبين الأربعة (الأول إلى الرابع)', 'err');
+      return;
+    }
+    const res = calculateTrixOrderDeltas(trixOrder as [number, number, number, number]);
+    if (!res.ok) {
+      onToast(res.error || 'تحقق من الترتيب', 'err');
+      return;
+    }
+    commitContract(
+      'trix',
+      res.deltas,
+      `التركس (${trixOrder.map((p) => players[p]).join(' › ')})`
+    );
+    onChallengeEvent('ch_trix1', players[res.firstPlayerIdx]);
+    setTrixOrder([]);
+  };
+
+  const handleBreakTrix = () => {
+    if (!state.breakPenalty) {
+      onToast('ميزة كسر التركس معطلة حالياً', 'info');
+      return;
+    }
+    const snapshot = {
+      scores: [...state.scores],
+      currentKingdomIdx: state.currentKingdomIdx,
+      lockedContracts: JSON.parse(JSON.stringify(state.lockedContracts)),
+      finished: state.finished,
+    };
+    const deltas: [number, number, number, number] = [0, 0, 0, 0];
+    deltas[breakPlayer] = -50;
+    const nextLocked = JSON.parse(JSON.stringify(state.lockedContracts)) as Record<number, TrixContract[]>;
+    nextLocked[breakKingdom] = (nextLocked[breakKingdom] || []).filter((c) => c !== 'trix');
+    const nextScores: [number, number, number, number] = [
+      state.scores[0] - (breakPlayer === 0 ? 50 : 0),
+      state.scores[1] - (breakPlayer === 1 ? 50 : 0),
+      state.scores[2] - (breakPlayer === 2 ? 50 : 0),
+      state.scores[3] - (breakPlayer === 3 ? 50 : 0),
+    ];
+    onUpdate({
+      ...state,
+      scores: nextScores,
+      lockedContracts: nextLocked,
+      currentKingdomIdx: breakKingdom,
+      finished: false,
+      history: [
+        ...state.history,
+        {
+          id: `tx_brk_${Date.now()}`,
+          timestamp: Date.now(),
+          label: `كسر التركس (${players[breakPlayer]} -50)`,
+          kingdomIndex: breakKingdom,
+          deltas,
+          snapshot,
+          isBreak: true,
+        },
+      ],
+    });
+    setActiveContract('trix');
+    setShowBreakBox(false);
+    playSfx('break', sfxEnabled);
+    onToast(`تم خصم 50 من ${players[breakPlayer]} وإعادة فتح التركس`, 'info');
+  };
+
+  const handleUndo = () => {
+    if (!state.history.length) return;
+    const last = state.history[state.history.length - 1];
+    const snap = last.snapshot as {
+      scores: [number, number, number, number];
+      currentKingdomIdx: number;
+      lockedContracts: Record<number, TrixContract[]>;
+      finished: boolean;
+    };
+    onUpdate({
+      ...state,
+      scores: snap.scores,
+      currentKingdomIdx: snap.currentKingdomIdx,
+      lockedContracts: snap.lockedContracts,
+      finished: snap.finished,
+      history: state.history.slice(0, -1),
+    });
+    playSfx('undo', sfxEnabled);
+    onToast('تم التراجع عن آخر تسجيل', 'info');
+  };
+
+  const handleReset = () => {
+    onUpdate({
+      ...state,
+      started: false,
+      finished: false,
+      currentKingdomIdx: 0,
+      lockedContracts: { 0: [], 1: [], 2: [], 3: [] },
+      scores: [0, 0, 0, 0],
+      history: [],
+    });
+  };
+
+  if (!state.started) {
+    return (
+      <div className="max-w-2xl mx-auto animate-enter space-y-5">
+        <div className="lounge-card rounded-3xl p-6 space-y-6">
+          <div>
+            <h2 className="font-display text-2xl font-extrabold">إعداد تركس عادي</h2>
+            <p className="text-sm text-[var(--ink-muted)] mt-1">
+              اختر صاحب الـ 7♥️ وطريقة اللعب ثم ابدأ الجلسة.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-[var(--ink-secondary)]">نظام اللعب</div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {(['individual', 'teams'] as GameMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setSetupMode(m)}
+                  className={`h-12 rounded-xl border text-sm font-bold transition cursor-pointer ${
+                    setupMode === m
+                      ? 'bg-[var(--accent-gold-soft)] border-[var(--accent-gold)] text-[var(--accent-gold)]'
+                      : 'bg-[var(--bg-subtle)] border-[var(--border-hairline)] text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  {m === 'individual' ? 'فردي (4 لاعبين)' : 'فرق (شراكة 2×2)'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-[var(--ink-secondary)]">من معه 7♥️ (أول مملكة)؟</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {players.map((p, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setStarterIdx(idx)}
+                  className={`h-11 rounded-xl border text-sm font-semibold transition cursor-pointer ${
+                    starterIdx === idx
+                      ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
+                      : 'bg-[var(--bg-subtle)] border-[var(--border-hairline)] text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="lounge-subtle rounded-2xl p-3.5 space-y-2">
+              <div className="text-xs font-semibold text-[var(--ink-secondary)]">دبل نفس الفريق/اللاعب</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(['net', 'full'] as SelfDoubleRule[]).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setSetupSelfRule(r)}
+                    className={`h-9 rounded-lg text-xs font-semibold cursor-pointer ${
+                      setupSelfRule === r
+                        ? 'bg-[var(--accent-gold)] text-[var(--accent-gold-ink)]'
+                        : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    {r === 'net' ? 'صافي (-75/-25)' : 'كامل (-150/-50)'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="lounge-subtle rounded-2xl p-3.5 flex items-center justify-between gap-3 cursor-pointer">
+              <div>
+                <div className="text-xs font-semibold">قانون كسر التركس</div>
+                <div className="text-[11px] text-[var(--ink-muted)]">خصم 50 عند الكسر وإعادة فتحه</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={setupBreakPenalty}
+                onChange={(e) => setSetupBreakPenalty(e.target.checked)}
+                className="w-5 h-5 accent-amber-500"
+              />
+            </label>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              onUpdate({
+                ...state,
+                started: true,
+                finished: false,
+                mode: setupMode,
+                selfDoubleRule: setupSelfRule,
+                breakPenalty: setupBreakPenalty,
+                kingdomOrder: getDefaultKingdomOrder(starterIdx),
+                currentKingdomIdx: 0,
+                lockedContracts: { 0: [], 1: [], 2: [], 3: [] },
+                scores: [0, 0, 0, 0],
+                history: [],
+              })
+            }
+            className="w-full h-12 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold text-sm hover:brightness-105 active:scale-[0.99] transition cursor-pointer"
+          >
+            ابدأ جلسة التركس
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const dinariSum = dinariCounts.reduce((a, b) => a + b, 0);
+  const latooshSum = latooshCounts.reduce((a, b) => a + b, 0);
+
+  return (
+    <div className="space-y-4 animate-enter">
+      {/* Kingdom Progress Stepper + Toolbar */}
+      <div className="lounge-card rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <Crown className="w-4 h-4 text-[var(--accent-gold)]" />
+            <span className="font-display font-bold">
+              مملكة {players[currentOwnerIdx]}
+            </span>
+            <span className="text-[var(--ink-muted)]">·</span>
+            <span className="text-xs text-[var(--ink-secondary)] num">{totalContractsDone}/20</span>
+            <DealerBadge
+              dealerName={players[getDealerIndex(state.history.length, 4, currentOwnerIdx)]}
+              roundNumber={state.history.length + 1}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenOrderModal}
+              className="h-8 px-2.5 rounded-lg bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+            >
+              ترتيب 7♥️
+            </button>
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              className="h-8 px-2.5 rounded-lg bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] flex items-center gap-1 cursor-pointer"
+            >
+              <ListOrdered className="w-3.5 h-3.5" />
+              <span>السجل ({state.history.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={!state.history.length}
+              className="h-8 px-2.5 rounded-lg bg-[var(--bg-subtle)] text-xs font-semibold disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span>تراجع</span>
+            </button>
+            <button
+              type="button"
+              onClick={onShare}
+              className="h-8 px-2.5 rounded-lg bg-[var(--bg-subtle)] text-xs font-semibold flex items-center gap-1 cursor-pointer"
+              aria-label="مشاركة النتيجة"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onArchive}
+              className="h-8 px-2.5 rounded-lg bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)] text-xs font-semibold flex items-center gap-1 cursor-pointer"
+            >
+              <Archive className="w-3.5 h-3.5" />
+              <span>أرشفة</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleReset}
+              className="h-8 px-2.5 rounded-lg bg-[var(--accent-rose-soft)] text-[var(--accent-rose)] text-xs font-semibold cursor-pointer"
+              aria-label="إعادة ضبط"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* 4 Kingdom selector */}
+        <div className="grid grid-cols-4 gap-2">
+          {state.kingdomOrder.map((playerIdx, kIdx) => {
+            const count = (state.lockedContracts[kIdx] || []).length;
+            const active = state.currentKingdomIdx === kIdx;
+            const done = count >= 5;
+            return (
+              <button
+                key={kIdx}
+                type="button"
+                onClick={() => {
+                  onUpdate({ ...state, currentKingdomIdx: kIdx });
+                  pickNextOpenContract(state.lockedContracts[kIdx] || []);
+                }}
+                className={`rounded-xl p-2 text-center border transition cursor-pointer ${
+                  active
+                    ? 'bg-[var(--accent-gold-soft)] border-[var(--accent-gold)] text-[var(--accent-gold)]'
+                    : done
+                      ? 'bg-[var(--accent-emerald-soft)] border-transparent text-[var(--accent-emerald)]'
+                      : 'bg-[var(--bg-subtle)] border-transparent text-[var(--ink-secondary)]'
+                }`}
+              >
+                <div className="text-xs font-bold truncate">{players[playerIdx]}</div>
+                <div className="text-[10px] num mt-0.5">{count}/5</div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Live Scoreboard */}
+      <Scoreboard4
+        players={players}
+        teams={teams}
+        scores={state.scores}
+        mode={state.mode}
+        highlightOwner={currentOwnerIdx}
+        onAdjustPlayer={onOpenAdjust}
+      />
+
+      {/* Contract Workspace */}
+      <div className="lounge-card rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {TRIX_CONTRACTS.map((c) => {
+              const isLocked = locked.includes(c);
+              const isActive = activeContract === c;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  disabled={isLocked}
+                  onClick={() => setActiveContract(c)}
+                  className={`h-10 px-3.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                    isActive && !isLocked
+                      ? 'bg-[var(--accent-gold)] border-transparent text-[var(--accent-gold-ink)]'
+                      : isLocked
+                        ? 'bg-[var(--accent-emerald-soft)] border-transparent text-[var(--accent-emerald)]'
+                        : 'bg-[var(--bg-subtle)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {isLocked && <Check className="w-3.5 h-3.5" />}
+                  <span>{CONTRACT_LABELS[c]}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {state.breakPenalty && (
+            <button
+              type="button"
+              onClick={() => setShowBreakBox((v) => !v)}
+              className="h-9 px-3 rounded-xl text-xs font-semibold bg-[var(--accent-rose-soft)] text-[var(--accent-rose)] flex items-center gap-1.5 cursor-pointer"
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>كسر التركس</span>
+            </button>
+          )}
+        </div>
+
+        {showBreakBox && (
+          <div className="rounded-2xl p-4 bg-[var(--accent-rose-soft)] border border-[var(--accent-rose)]/25 space-y-3">
+            <div className="text-xs font-bold text-[var(--accent-rose)]">
+              تسجيل كسر التركس (−50 على اللاعب المخالف وإعادة فتح التركس)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <select
+                value={breakPlayer}
+                onChange={(e) => setBreakPlayer(Number(e.target.value))}
+                className="h-10 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-sm"
+                aria-label="اللاعب المخالف"
+              >
+                {players.map((p, idx) => (
+                  <option key={idx} value={idx}>
+                    اللاعب: {p}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={breakKingdom}
+                onChange={(e) => setBreakKingdom(Number(e.target.value))}
+                className="h-10 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-sm"
+                aria-label="المملكة المعاد فتحها"
+              >
+                {state.kingdomOrder.map((pIdx, kIdx) => (
+                  <option key={kIdx} value={kIdx}>
+                    مملكة: {players[pIdx]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={handleBreakTrix}
+              className="h-10 px-4 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer"
+            >
+              تطبيق الكسر (−50)
+            </button>
+          </div>
+        )}
+
+        {/* Active Contract Form */}
+        {locked.length >= 5 ? (
+          <div className="text-center py-8 space-y-2">
+            <Crown className="w-8 h-8 text-[var(--accent-gold)] mx-auto" />
+            <div className="font-display font-bold">مملكة {players[currentOwnerIdx]} مكتملة</div>
+            <div className="text-xs text-[var(--ink-muted)]">
+              {state.finished
+                ? 'انتهت جميع الممالك — يمكنك أرشفة المباراة أو مشاركتها.'
+                : 'اختر مملكة أخرى من الشريط بالأعلى للمتابعة.'}
+            </div>
+          </div>
+        ) : activeContract === 'sheikh' ? (
+          <div className="space-y-4">
+            <div>
+              <div className="text-xs font-semibold text-[var(--ink-secondary)] mb-2">من أكل شيخ الكبة؟</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {players.map((p, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setSheikhEater(idx)}
+                    className={`h-11 rounded-xl border text-sm font-semibold cursor-pointer ${
+                      sheikhEater === idx
+                        ? 'bg-[var(--accent-rose-soft)] border-[var(--accent-rose)] text-[var(--accent-rose)]'
+                        : 'bg-[var(--bg-subtle)] border-transparent text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="lounge-subtle rounded-xl p-3 flex items-center justify-between cursor-pointer">
+              <span className="text-sm font-semibold">الشيخ مدبّل (×2)؟</span>
+              <input
+                type="checkbox"
+                checked={sheikhDoubled}
+                onChange={(e) => setSheikhDoubled(e.target.checked)}
+                className="w-5 h-5 accent-amber-500"
+              />
+            </label>
+
+            {sheikhDoubled && (
+              <div>
+                <div className="text-xs font-semibold text-[var(--ink-secondary)] mb-2">من الذي دبّل الشيخ؟</div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {players.map((p, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setSheikhDoubler(idx)}
+                      className={`h-11 rounded-xl border text-sm font-semibold cursor-pointer ${
+                        sheikhDoubler === idx
+                          ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
+                          : 'bg-[var(--bg-subtle)] border-transparent text-[var(--ink-secondary)]'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleSaveSheikh}
+              className="w-full h-12 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold text-sm cursor-pointer"
+            >
+              حفظ نتيجة شيخ الكبة
+            </button>
+          </div>
+        ) : activeContract === 'banat' ? (
+          <div className="space-y-3">
+            {banatEntries.map((entry, idx) => (
+              <div key={idx} className="lounge-subtle rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-bold">البنت #{idx + 1}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={entry.eaterIdx}
+                    onChange={(e) => {
+                      const next = [...banatEntries];
+                      next[idx] = { ...next[idx], eaterIdx: Number(e.target.value) };
+                      setBanatEntries(next);
+                    }}
+                    className="h-9 min-w-[122px] px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-medium"
+                    aria-label={`آكل البنت ${idx + 1}`}
+                  >
+                    {players.map((p, pIdx) => (
+                      <option key={pIdx} value={pIdx}>
+                        أكلها: {p}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = [...banatEntries];
+                      next[idx] = { ...next[idx], doubled: !next[idx].doubled };
+                      setBanatEntries(next);
+                    }}
+                    className={`h-9 px-3 rounded-lg text-xs font-bold cursor-pointer ${
+                      entry.doubled
+                        ? 'bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
+                        : 'bg-[var(--bg-surface)] text-[var(--ink-muted)]'
+                    }`}
+                  >
+                    {entry.doubled ? 'مدبّلة ✓' : 'دبل؟'}
+                  </button>
+
+                  {entry.doubled && (
+                    <select
+                      value={entry.doublerIdx}
+                      onChange={(e) => {
+                        const next = [...banatEntries];
+                        next[idx] = { ...next[idx], doublerIdx: Number(e.target.value) };
+                        setBanatEntries(next);
+                      }}
+                      className="h-9 min-w-[116px] px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-medium"
+                      aria-label={`صاحب دبل البنت ${idx + 1}`}
+                    >
+                      {players.map((p, pIdx) => (
+                        <option key={pIdx} value={pIdx}>
+                          الدبل: {p}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={handleSaveBanat}
+              className="w-full h-12 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold text-sm cursor-pointer"
+            >
+              حفظ نتيجة البنات الأربع
+            </button>
+          </div>
+        ) : activeContract === 'dinari' ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[var(--ink-secondary)]">وزّع 13 ورقة ديناري (كل ورقة −10)</span>
+              <span className={`num font-bold ${dinariSum === 13 ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-rose)]'}`}>
+                {dinariSum}/13
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {players.map((p, idx) => (
+                <CountStepper
+                  key={idx}
+                  label={p}
+                  sublabel={`-${dinariCounts[idx] * 10}`}
+                  value={dinariCounts[idx]}
+                  onChange={(v) => {
+                    const next = [...dinariCounts] as [number, number, number, number];
+                    next[idx] = v;
+                    setDinariCounts(next);
+                  }}
+                />
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={handleSaveDinari}
+              disabled={dinariSum !== 13}
+              className="w-full h-12 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold text-sm disabled:opacity-45 cursor-pointer"
+            >
+              حفظ نتيجة الديناري
+            </button>
+          </div>
+        ) : activeContract === 'latoosh' ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[var(--ink-secondary)]">وزّع 13 لطشاً (كل لطش −15)</span>
+              <span className={`num font-bold ${latooshSum === 13 ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-rose)]'}`}>
+                {latooshSum}/13
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {players.map((p, idx) => (
+                <CountStepper
+                  key={idx}
+                  label={p}
+                  sublabel={`-${latooshCounts[idx] * 15}`}
+                  value={latooshCounts[idx]}
+                  onChange={(v) => {
+                    const next = [...latooshCounts] as [number, number, number, number];
+                    next[idx] = v;
+                    setLatooshCounts(next);
+                  }}
+                />
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={handleSaveLatoosh}
+              disabled={latooshSum !== 13}
+              className="w-full h-12 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold text-sm disabled:opacity-45 cursor-pointer"
+            >
+              حفظ نتيجة اللطوش
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[var(--ink-secondary)]">
+                اضغط اللاعبين حسب ترتيب الخروج (+200، +150، +100، +50)
+              </span>
+              {trixOrder.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTrixOrder([])}
+                  className="text-[var(--accent-rose)] font-semibold cursor-pointer"
+                >
+                  مسح
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {players.map((p, idx) => {
+                const pos = trixOrder.indexOf(idx);
+                const pts = [200, 150, 100, 50][pos];
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      if (pos >= 0) {
+                        setTrixOrder(trixOrder.filter((x) => x !== idx));
+                      } else if (trixOrder.length < 4) {
+                        setTrixOrder([...trixOrder, idx]);
+                      }
+                    }}
+                    className={`h-16 rounded-2xl border flex flex-col items-center justify-center transition cursor-pointer ${
+                      pos >= 0
+                        ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
+                        : 'bg-[var(--bg-subtle)] border-transparent text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <span className="text-sm font-bold">{p}</span>
+                    <span className="text-[11px] num mt-0.5">
+                      {pos >= 0 ? `#${pos + 1} (+${pts})` : 'اختر'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={handleSaveTrix}
+              disabled={trixOrder.length !== 4}
+              className="w-full h-12 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold text-sm disabled:opacity-45 cursor-pointer"
+            >
+              حفظ نتيجة التركس
+            </button>
+          </div>
+        )}
+      </div>
+
+      {state.finished && (
+        <div className="rounded-2xl p-4 bg-[var(--accent-gold-soft)] border border-[var(--accent-gold)]/40 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Crown className="w-5 h-5 text-[var(--accent-gold)]" />
+            <div className="font-display font-bold text-sm">انتهت الممالك الأربع — شارك بطاقة التتويج!</div>
+          </div>
+          <button
+            type="button"
+            onClick={onShare}
+            className="h-9 px-4 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>بطاقة التتويج للواتساب</span>
+          </button>
+        </div>
+      )}
+
+      <RoundHistoryList
+        history={state.history}
+        labels={players}
+        teams={state.mode === 'teams' ? teams : undefined}
+        defaultGroupByTeam={state.mode === 'teams'}
+        onEdit={(id, newDeltas, newNote) => {
+          const res = editHistoryEntry(state.history, id, newDeltas, 4, newNote);
+          onUpdate({ ...state, history: res.history, scores: res.scores as [number, number, number, number] });
+          playSfx('save', sfxEnabled);
+          onToast('تم تعديل الجولة وإعادة حساب المجموع', 'ok');
+        }}
+        onDelete={(id) => {
+          const res = deleteHistoryEntry(state.history, id, 4);
+          onUpdate({ ...state, history: res.history, scores: res.scores as [number, number, number, number] });
+          playSfx('undo', sfxEnabled);
+          onToast('تم حذف الجولة وإعادة حساب المجموع', 'info');
+        }}
+      />
+    </div>
+  );
+}

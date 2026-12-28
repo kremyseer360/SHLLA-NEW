@@ -1,0 +1,9 @@
+{
+  "appId": "com.techzone.shillaplus",
+  "appName": "شِلّة بلس",
+  "webDir": "www",
+  "backgroundColor": "#09090b",
+  "server": {
+    "androidScheme": "https"
+  }
+}

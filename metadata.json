@@ -1,0 +1,6 @@
+{
+  "name": "شِلّة بلس | SHILLA PLUS",
+  "description": "حاسبة وجلسة ألعاب الورق الحديثة — تركس عادي وكمبلكس وطرنيب سوري 41 وطرنيب عادي مع طاولتين ومزامنة مشفّرة وقرعة وتحديات وأرشيف ومشغل موسيقى أوفلاين.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

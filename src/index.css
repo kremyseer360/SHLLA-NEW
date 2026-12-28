@@ -1,0 +1,677 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Alexandria", "IBM Plex Sans Arabic", sans-serif;
+  --font-sans: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: light;
+  --bg-canvas: #f5f4f0;
+  --bg-surface: rgba(255, 255, 255, 0.88);
+  --bg-surface-solid: #ffffff;
+  --bg-subtle: rgba(239, 237, 232, 0.90);
+  --bg-elevated: rgba(255, 255, 255, 0.96);
+  --border-hairline: rgba(15, 23, 35, 0.09);
+  --border-specular: rgba(255, 255, 255, 0.94);
+  --border-strong: rgba(179, 125, 16, 0.45);
+  --ink-primary: #141c24;
+  --ink-secondary: #43515f;
+  --ink-muted: #687584;
+  /* Rich saturated jewel accents for light mode */
+  --accent-gold: #b57d0e;
+  --accent-gold-soft: rgba(181, 125, 14, 0.14);
+  --accent-gold-ink: #ffffff;
+  --accent-emerald: #0f7d58;
+  --accent-emerald-soft: rgba(15, 125, 88, 0.13);
+  --accent-amethyst: #6c3fa8;
+  --accent-amethyst-soft: rgba(108, 63, 168, 0.13);
+  --accent-rose: #a8203f;
+  --accent-rose-soft: rgba(168, 32, 63, 0.13);
+  --accent-burgundy: #7a1632;
+  --accent-burgundy-soft: rgba(122, 22, 50, 0.13);
+  --accent-sky: #1a679d;
+  --accent-sky-soft: rgba(26, 103, 157, 0.13);
+  --shadow-card:
+    0 1px 0 rgba(255, 255, 255, 0.92) inset,
+    0 10px 26px -14px rgba(15, 23, 42, 0.12),
+    0 2px 6px -2px rgba(15, 23, 42, 0.05);
+  --shadow-card-hover:
+    0 1px 0 rgba(255, 255, 255, 0.98) inset,
+    0 18px 36px -16px rgba(15, 23, 42, 0.16);
+  --aurora-1: rgba(15, 118, 82, 0.16);
+  --aurora-2: rgba(128, 22, 50, 0.13);
+  --aurora-3: rgba(206, 154, 42, 0.13);
+  --aurora-4: rgba(94, 18, 42, 0.10);
+  --suit-watermark: rgba(15, 23, 35, 0.032);
+}
+
+html.dark {
+  color-scheme: dark;
+  /* True AMOLED deep black base for lush comfortable contrast */
+  --bg-canvas: #000000;
+  --bg-surface: rgba(12, 16, 18, 0.80);
+  --bg-surface-solid: #0c1012;
+  --bg-subtle: rgba(20, 24, 27, 0.82);
+  --bg-elevated: rgba(14, 17, 20, 0.92);
+  --border-hairline: rgba(255, 255, 255, 0.09);
+  --border-specular: rgba(232, 179, 57, 0.22);
+  --border-strong: rgba(232, 179, 57, 0.46);
+  /* Comfortable warm off-white text (zero harsh glare) */
+  --ink-primary: #eef0f2;
+  --ink-secondary: #a7b0bd;
+  --ink-muted: #707a88;
+  /* Rich, saturated playing-card gemstone accents (burgundy, deep emerald, antique gold) */
+  --accent-gold: #e8b84b;
+  --accent-gold-soft: rgba(232, 184, 75, 0.16);
+  --accent-gold-ink: #140f06;
+  --accent-emerald: #1ea878;
+  --accent-emerald-soft: rgba(30, 168, 120, 0.18);
+  --accent-amethyst: #9463cf;
+  --accent-amethyst-soft: rgba(148, 99, 207, 0.16);
+  --accent-rose: #d94664;
+  --accent-rose-soft: rgba(217, 70, 100, 0.18);
+  --accent-burgundy: #8a1d3b;
+  --accent-burgundy-soft: rgba(138, 29, 59, 0.24);
+  --accent-sky: #2e90d1;
+  --accent-sky-soft: rgba(46, 144, 209, 0.17);
+  --shadow-card:
+    0 1px 0 rgba(255, 255, 255, 0.075) inset,
+    0 16px 38px -18px rgba(0, 0, 0, 0.94);
+  --shadow-card-hover:
+    0 1px 0 rgba(232, 184, 75, 0.18) inset,
+    0 24px 48px -18px rgba(0, 0, 0, 0.98);
+  /* Rich playing-card velvet ambient depth: emerald baize + royal burgundy + antique gold */
+  --aurora-1: rgba(16, 124, 86, 0.24);
+  --aurora-2: rgba(132, 22, 52, 0.26);
+  --aurora-3: rgba(218, 168, 56, 0.14);
+  --aurora-4: rgba(92, 18, 42, 0.20);
+  --suit-watermark: rgba(232, 184, 75, 0.055);
+}
+
+/* Velvet Theme Palette: Ruby Night (ياقوتي ليلي) */
+html.dark[data-palette="ruby"] {
+  --border-strong: rgba(227, 94, 121, 0.48);
+  --accent-gold: #f0b754;
+  --accent-gold-soft: rgba(240, 183, 84, 0.16);
+  --accent-emerald: #e35e79;
+  --accent-emerald-soft: rgba(227, 94, 121, 0.18);
+  --accent-amethyst: #b06cd8;
+  --accent-amethyst-soft: rgba(176, 108, 216, 0.17);
+  --aurora-1: rgba(168, 26, 60, 0.26);
+  --aurora-2: rgba(224, 162, 56, 0.15);
+  --aurora-3: rgba(108, 22, 56, 0.22);
+  --aurora-4: rgba(20, 96, 70, 0.14);
+}
+html.dark[data-palette="ruby"] .topbar-glass {
+  background: linear-gradient(90deg, rgba(24, 6, 14, 0.94) 0%, rgba(44, 10, 22, 0.92) 55%, rgba(28, 7, 15, 0.94) 100%);
+  border-bottom-color: rgba(227, 94, 121, 0.26);
+}
+html.dark[data-palette="ruby"] .bottombar-glass {
+  background: linear-gradient(180deg, rgba(38, 9, 19, 0.95) 0%, rgba(18, 4, 10, 0.97) 100%);
+  border-top-color: rgba(240, 183, 84, 0.26);
+}
+html.dark[data-palette="ruby"] .felt-hero {
+  background-image:
+    radial-gradient(ellipse 68% 60% at 14% 12%, rgba(240, 183, 84, 0.20), transparent 62%),
+    radial-gradient(ellipse 70% 62% at 86% 86%, rgba(196, 52, 84, 0.28), transparent 60%),
+    linear-gradient(145deg, #280b15 0%, #14070c 56%, #1f0d1f 100%);
+}
+
+/* Velvet Theme Palette: Royal Sapphire (كحلي ذهبي) */
+html.dark[data-palette="sapphire"] {
+  --border-strong: rgba(88, 166, 232, 0.46);
+  --accent-gold: #efc052;
+  --accent-gold-soft: rgba(239, 192, 82, 0.16);
+  --accent-emerald: #3ea2e5;
+  --accent-emerald-soft: rgba(62, 162, 229, 0.18);
+  --accent-sky: #5eb9f5;
+  --accent-sky-soft: rgba(94, 185, 245, 0.17);
+  --aurora-1: rgba(36, 122, 196, 0.18);
+  --aurora-2: rgba(232, 179, 57, 0.12);
+  --aurora-3: rgba(84, 88, 196, 0.16);
+}
+html.dark[data-palette="sapphire"] .topbar-glass {
+  background: rgba(5, 12, 24, 0.90);
+  border-bottom-color: rgba(62, 162, 229, 0.22);
+}
+html.dark[data-palette="sapphire"] .bottombar-glass {
+  background: rgba(4, 9, 18, 0.94);
+  border-top-color: rgba(239, 192, 82, 0.22);
+}
+html.dark[data-palette="sapphire"] .felt-hero {
+  background-image:
+    radial-gradient(ellipse 68% 60% at 14% 12%, rgba(239, 192, 82, 0.22), transparent 62%),
+    radial-gradient(ellipse 70% 62% at 86% 86%, rgba(36, 122, 196, 0.30), transparent 60%),
+    linear-gradient(145deg, #0b1c36 0%, #060f1d 56%, #0c182c 100%);
+}
+
+/* Velvet Theme Palette: Pure AMOLED Pitch Black (أموليد صافي) */
+html.dark[data-palette="amoled"] {
+  --bg-canvas: #000000;
+  --bg-surface: rgba(8, 8, 10, 0.92);
+  --bg-surface-solid: #08080a;
+  --bg-subtle: rgba(15, 15, 18, 0.90);
+  --aurora-1: rgba(232, 179, 57, 0.06);
+  --aurora-2: rgba(31, 169, 122, 0.06);
+  --aurora-3: rgba(144, 97, 207, 0.06);
+}
+html.dark[data-palette="amoled"] .topbar-glass,
+html.dark[data-palette="amoled"] .bottombar-glass {
+  background: rgba(0, 0, 0, 0.95);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+html.dark[data-palette="amoled"] .felt-hero {
+  background-image:
+    radial-gradient(ellipse 68% 60% at 14% 12%, rgba(232, 179, 57, 0.12), transparent 62%),
+    linear-gradient(145deg, #0d0d10 0%, #040406 60%, #09090d 100%);
+}
+
+html:not(.dark)[data-palette="ruby"] {
+  --accent-emerald: #b52d4e;
+  --accent-emerald-soft: rgba(181, 45, 78, 0.13);
+}
+html:not(.dark)[data-palette="sapphire"] {
+  --accent-emerald: #1964a8;
+  --accent-emerald-soft: rgba(25, 100, 168, 0.13);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* Apple-grade 3D Frosted Glass Cards */
+.lounge-card {
+  background: var(--bg-surface);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-card);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.24s ease;
+}
+
+.lounge-card:hover {
+  border-color: var(--border-specular);
+}
+
+.lounge-subtle {
+  background: var(--bg-subtle);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid var(--border-hairline);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset;
+}
+
+.glass-bar {
+  background: var(--bg-elevated);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border: 1px solid var(--border-hairline);
+  box-shadow:
+    0 1px 0 var(--border-specular) inset,
+    0 20px 50px -16px rgba(0, 0, 0, 0.45);
+}
+
+/* Rich Royal Gold Tactile Button */
+.btn-gold-3d {
+  background: linear-gradient(180deg, #f3c85c 0%, #e4ab2e 55%, #c78f1b 100%);
+  color: #12100a;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.55) inset,
+    0 -2px 0 rgba(95, 62, 4, 0.28) inset,
+    0 10px 24px -8px rgba(228, 171, 46, 0.42);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.btn-gold-3d:hover {
+  filter: brightness(1.05);
+}
+
+.btn-gold-3d:active {
+  transform: scale(0.97) translateY(1px);
+}
+
+.felt-hero {
+  background-image:
+    radial-gradient(ellipse 68% 60% at 14% 12%, rgba(232, 184, 75, 0.22), transparent 62%),
+    radial-gradient(ellipse 68% 62% at 88% 86%, rgba(16, 138, 96, 0.30), transparent 60%),
+    radial-gradient(ellipse 56% 52% at 6% 92%, rgba(132, 24, 54, 0.32), transparent 62%),
+    linear-gradient(145deg, #0b261e 0%, #071311 54%, #200a13 100%);
+  backdrop-filter: blur(26px) saturate(155%);
+  -webkit-backdrop-filter: blur(26px) saturate(155%);
+  box-shadow:
+    0 1px 0 rgba(232, 184, 75, 0.16) inset,
+    0 -1px 0 rgba(132, 24, 54, 0.20) inset,
+    0 28px 60px -20px rgba(0, 0, 0, 0.94);
+}
+
+html:not(.dark) .felt-hero {
+  background-image:
+    radial-gradient(ellipse 70% 62% at 16% 12%, rgba(232, 184, 75, 0.24), transparent 62%),
+    radial-gradient(ellipse 70% 62% at 86% 86%, rgba(18, 148, 104, 0.28), transparent 60%),
+    radial-gradient(ellipse 58% 54% at 6% 92%, rgba(142, 26, 58, 0.34), transparent 62%),
+    linear-gradient(145deg, #0e3529 0%, #0b241f 52%, #2f0d18 100%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.22) inset,
+    0 22px 48px -18px rgba(12, 38, 33, 0.38);
+}
+
+/* 3D Suit Icon Pedestal */
+.icon-3d {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.22) inset,
+    0 -2px 4px rgba(0, 0, 0, 0.18) inset,
+    0 10px 20px -8px rgba(0, 0, 0, 0.35);
+  transform: translateZ(18px);
+}
+
+.tilt-card-3d {
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.tilt-card-3d .tilt-sheen {
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.tilt-card-3d:hover .tilt-sheen {
+  opacity: 1;
+}
+
+.pb-safe {
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes fadeSlideUp {
+    from {
+      opacity: 0;
+      transform: translateY(14px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  .animate-enter {
+    animation: fadeSlideUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes staggerIn {
+    from {
+      opacity: 0;
+      transform: translateY(18px) rotateX(4deg);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) rotateX(0deg);
+    }
+  }
+  .animate-stagger {
+    animation: staggerIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes auroraFloatA {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+    35% { transform: translate3d(8vw, 6vh, 0) scale(1.12); }
+    70% { transform: translate3d(-5vw, 10vh, 0) scale(0.94); }
+  }
+  @keyframes auroraFloatB {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+    40% { transform: translate3d(-9vw, -5vh, 0) scale(1.1); }
+    75% { transform: translate3d(6vw, -8vh, 0) scale(0.92); }
+  }
+  @keyframes auroraFloatC {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+    50% { transform: translate3d(5vw, -9vh, 0) scale(1.16); }
+  }
+
+  .aurora-orb-a {
+    animation: auroraFloatA 22s ease-in-out infinite;
+  }
+  .aurora-orb-b {
+    animation: auroraFloatB 26s ease-in-out infinite;
+  }
+  .aurora-orb-c {
+    animation: auroraFloatC 30s ease-in-out infinite;
+  }
+  .aurora-orb-d {
+    animation: auroraFloatA 28s ease-in-out infinite reverse;
+  }
+
+  @keyframes floatSuit {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(var(--r, 0deg)); }
+    50% { transform: translate3d(0, -18px, 0) rotate(calc(var(--r, 0deg) + 8deg)); }
+  }
+  .suit-drift {
+    animation: floatSuit var(--dur, 12s) ease-in-out infinite;
+  }
+
+  @keyframes suitRiseFlow {
+    0% {
+      transform: translate3d(0, 10vh, 0) rotate(0deg) scale(0.84);
+      opacity: 0;
+    }
+    14% {
+      opacity: var(--suit-peak-opacity, 0.24);
+    }
+    50% {
+      transform: translate3d(24px, -56vh, 0) rotate(160deg) scale(1.06);
+      opacity: var(--suit-peak-opacity, 0.24);
+    }
+    86% {
+      opacity: calc(var(--suit-peak-opacity, 0.24) * 0.85);
+    }
+    100% {
+      transform: translate3d(-18px, -118vh, 0) rotate(320deg) scale(0.88);
+      opacity: 0;
+    }
+  }
+  .suit-rise {
+    animation: suitRiseFlow var(--dur, 22s) linear infinite;
+    animation-delay: var(--delay, 0s);
+    will-change: transform, opacity;
+    --suit-peak-opacity: 0.22;
+  }
+  html.dark .suit-rise {
+    --suit-peak-opacity: 0.34;
+  }
+
+  @keyframes luxuryCardRise {
+    0% {
+      transform: translate3d(0, 14vh, 0) rotate(-14deg) rotateY(-14deg) scale(0.86);
+      opacity: 0;
+    }
+    14% {
+      opacity: var(--card-peak-opacity, 0.28);
+    }
+    50% {
+      transform: translate3d(22px, -58vh, 0) rotate(10deg) rotateY(16deg) scale(1.02);
+      opacity: var(--card-peak-opacity, 0.28);
+    }
+    86% {
+      opacity: calc(var(--card-peak-opacity, 0.28) * 0.78);
+    }
+    100% {
+      transform: translate3d(-16px, -124vh, 0) rotate(24deg) rotateY(-10deg) scale(0.92);
+      opacity: 0;
+    }
+  }
+  .luxury-card-rise {
+    animation: luxuryCardRise var(--dur, 38s) linear infinite;
+    animation-delay: var(--delay, 0s);
+    will-change: transform, opacity;
+    --card-peak-opacity: 0.24;
+  }
+  html.dark .luxury-card-rise {
+    --card-peak-opacity: 0.34;
+  }
+
+  @keyframes goldMoteRise {
+    0% {
+      transform: translate3d(0, 4vh, 0) scale(0.6);
+      opacity: 0;
+    }
+    22% {
+      opacity: 0.55;
+    }
+    65% {
+      transform: translate3d(16px, -62vh, 0) scale(1.1);
+      opacity: 0.38;
+    }
+    100% {
+      transform: translate3d(-12px, -110vh, 0) scale(0.5);
+      opacity: 0;
+    }
+  }
+  .gold-mote {
+    animation: goldMoteRise var(--dur, 18s) ease-in-out infinite;
+    animation-delay: var(--delay, 0s);
+    will-change: transform, opacity;
+  }
+
+  @keyframes vinylSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  .vinyl-spin {
+    animation: vinylSpin 7s linear infinite;
+  }
+
+  @keyframes heroIconFloat {
+    0%, 100% { transform: translateY(0) rotateY(-4deg); }
+    50% { transform: translateY(-5px) rotateY(4deg); }
+  }
+  .hero-icon-3d {
+    animation: heroIconFloat 5.5s ease-in-out infinite;
+  }
+
+  @keyframes barSlideUp {
+    from {
+      opacity: 0.35;
+      transform: translate3d(0, 18px, 0) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+  .animate-bar-up {
+    animation: barSlideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes eqBounce {
+    0%, 100% { transform: scaleY(0.28); }
+    50% { transform: scaleY(1); }
+  }
+  .eq-bar {
+    transform-origin: bottom;
+    animation: eqBounce 0.85s ease-in-out infinite;
+  }
+
+  @keyframes musicRing {
+    0% { transform: scale(1); opacity: 0.55; }
+    100% { transform: scale(1.55); opacity: 0; }
+  }
+  .music-ring {
+    animation: musicRing 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+}
+
+/* Rising suit color adaptation for Light vs Dark */
+.suit-color-token {
+  color: var(--suit-c-light, #0c5e42);
+}
+html.dark .suit-color-token {
+  color: var(--suit-c-dark, #1ea878);
+}
+
+/* Royal Playing-Card Deep Baize Emerald Top Bar with Burgundy + Gold Edge */
+.topbar-glass {
+  background: linear-gradient(90deg, rgba(246, 249, 247, 0.92) 0%, rgba(233, 244, 239, 0.92) 55%, rgba(248, 240, 242, 0.90) 100%);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  border-bottom: 1px solid rgba(15, 102, 72, 0.18);
+}
+.topbar-glass::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(138, 29, 59, 0.45) 0%, rgba(206, 154, 42, 0.58) 50%, rgba(15, 125, 88, 0.45) 100%);
+}
+html.dark .topbar-glass {
+  background: linear-gradient(90deg, rgba(32, 9, 17, 0.92) 0%, rgba(7, 36, 27, 0.93) 48%, rgba(6, 29, 22, 0.94) 100%);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  border-bottom: 1px solid rgba(232, 184, 75, 0.18);
+  box-shadow: 0 10px 28px -18px rgba(0, 0, 0, 0.92);
+}
+html.dark .topbar-glass::after {
+  background: linear-gradient(90deg, rgba(196, 52, 86, 0.65) 0%, rgba(232, 184, 75, 0.68) 50%, rgba(30, 168, 120, 0.65) 100%);
+}
+
+/* Desktop Sidebar: Deep Emerald Baize → Obsidian → Royal Burgundy Sweep */
+.sidebar-glass {
+  background: linear-gradient(180deg, rgba(238, 246, 242, 0.92) 0%, rgba(252, 250, 248, 0.90) 50%, rgba(247, 238, 241, 0.92) 100%);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+}
+html.dark .sidebar-glass {
+  background: linear-gradient(180deg, rgba(7, 34, 26, 0.92) 0%, rgba(9, 13, 14, 0.92) 48%, rgba(38, 10, 20, 0.92) 100%);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  box-shadow: -12px 0 32px -20px rgba(0, 0, 0, 0.9);
+}
+
+/* Royal Playing-Card Deep Burgundy Wine Bottom Nav Bar with Gold + Emerald Edge */
+.bottombar-glass {
+  background: linear-gradient(180deg, rgba(250, 242, 244, 0.95) 0%, rgba(244, 234, 237, 0.97) 100%);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  border-top: 1px solid rgba(138, 29, 59, 0.22);
+}
+.bottombar-glass::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(15, 125, 88, 0.45) 0%, rgba(206, 154, 42, 0.62) 50%, rgba(138, 29, 59, 0.55) 100%);
+}
+html.dark .bottombar-glass {
+  background: linear-gradient(180deg, rgba(52, 12, 25, 0.94) 0%, rgba(22, 6, 12, 0.97) 100%);
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  border-top: 1px solid rgba(232, 184, 75, 0.24);
+  box-shadow: 0 -10px 30px -16px rgba(0, 0, 0, 0.95);
+}
+html.dark .bottombar-glass::before {
+  background: linear-gradient(90deg, rgba(30, 168, 120, 0.65) 0%, rgba(232, 184, 75, 0.72) 50%, rgba(196, 52, 86, 0.70) 100%);
+}
+
+/* Smoked-Crystal Playing-Card Liquid Glass Music Player Dock (Burgundy + Deep Green + Gold) */
+.music-liquid-glass {
+  background: linear-gradient(
+    135deg,
+    rgba(250, 241, 243, 0.92) 0%,
+    rgba(239, 247, 243, 0.92) 60%,
+    rgba(252, 247, 236, 0.92) 100%
+  );
+  backdrop-filter: blur(32px) saturate(180%);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  border: 1px solid rgba(138, 29, 59, 0.22);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.96) inset,
+    0 18px 40px -16px rgba(24, 8, 14, 0.24);
+}
+html.dark .music-liquid-glass {
+  background: linear-gradient(
+    135deg,
+    rgba(50, 12, 25, 0.88) 0%,
+    rgba(7, 32, 25, 0.88) 58%,
+    rgba(28, 20, 8, 0.86) 100%
+  );
+  backdrop-filter: blur(34px) saturate(185%);
+  -webkit-backdrop-filter: blur(34px) saturate(185%);
+  border: 1px solid rgba(232, 184, 75, 0.28);
+  box-shadow:
+    0 1px 0 rgba(232, 184, 75, 0.18) inset,
+    0 24px 52px -16px rgba(0, 0, 0, 0.95);
+}
+
+/* Royal Burgundy-Emerald-Gold Floating Music Orb */
+.music-fab-glass {
+  background: linear-gradient(135deg, #7e1a36 0%, #3d0c1c 38%, #0d4f3a 80%, #b88720 100%);
+  color: #f8efd4;
+  border: 1px solid rgba(232, 184, 75, 0.45);
+  box-shadow:
+    0 1px 0 rgba(255, 240, 200, 0.36) inset,
+    0 14px 30px -8px rgba(102, 20, 44, 0.62);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.2s ease;
+}
+.music-fab-glass:hover {
+  transform: scale(1.06) translateY(-1px);
+  filter: brightness(1.08);
+}
+.music-fab-glass:active {
+  transform: scale(0.95);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-enter,
+  .animate-stagger,
+  .aurora-orb-a,
+  .aurora-orb-b,
+  .aurora-orb-c,
+  .aurora-orb-d,
+  .suit-drift,
+  .suit-rise,
+  .luxury-card-rise,
+  .gold-mote,
+  .vinyl-spin,
+  .hero-icon-3d,
+  .animate-bar-up,
+  .eq-bar,
+  .music-ring {
+    animation: none !important;
+  }
+}
+
+/* Clean custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 150, 143, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 150, 143, 0.48);
+}

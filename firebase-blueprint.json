@@ -1,0 +1,237 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Owner-private profile metadata for a Shilla Plus account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the account owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Display name shown inside Shilla Plus."
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32,
+          "description": "Optional public-style handle."
+        },
+        "avatar": {
+          "type": "string",
+          "enum": ["spade", "heart", "diamond", "club", "crown", "gem"],
+          "description": "Selected royal playing-card avatar emblem."
+        },
+        "syncCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$",
+          "description": "Readable account identifier code."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": ["ownerId", "displayName", "handle", "avatar", "syncCode", "createdAt", "updatedAt"]
+    },
+    "UserSnapshot": {
+      "title": "UserSnapshot",
+      "description": "Owner-private cloud backup of Shilla Plus tables, archive, debts, challenges, and settings (excluding audio binaries).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the snapshot owner."
+        },
+        "appVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Shilla Plus app version that wrote the snapshot."
+        },
+        "activeTable": {
+          "type": "string",
+          "enum": ["table1", "table2"],
+          "description": "Currently selected table slot."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["dark", "light"],
+          "description": "Preferred UI theme mode."
+        },
+        "palette": {
+          "type": "string",
+          "enum": ["emerald", "ruby", "sapphire", "amoled"],
+          "description": "Preferred UI color palette."
+        },
+        "tables": {
+          "type": "object",
+          "description": "Native map holding table1 and table2 scores and round history."
+        },
+        "challenges": {
+          "type": "array",
+          "description": "Bounded list of squad challenges (max 40)."
+        },
+        "champions": {
+          "type": "object",
+          "description": "Native map of player trophy counters."
+        },
+        "archive": {
+          "type": "array",
+          "description": "Bounded list of archived matches (max 200)."
+        },
+        "debts": {
+          "type": "array",
+          "description": "Bounded list of friendly hospitality debts (max 200)."
+        },
+        "sync": {
+          "type": "object",
+          "description": "Native map of room sync settings (without passwords)."
+        },
+        "draw": {
+          "type": "object",
+          "description": "Native map of squad draw pool state."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when snapshot was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest snapshot sync."
+        }
+      },
+      "required": [
+        "ownerId",
+        "appVersion",
+        "activeTable",
+        "theme",
+        "palette",
+        "tables",
+        "challenges",
+        "champions",
+        "archive",
+        "debts",
+        "sync",
+        "draw",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedSquad": {
+      "title": "SharedSquad",
+      "description": "Shared squad state synced across up to 10 verified Google members using an unguessable share code (no audio blobs).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the squad creator."
+        },
+        "squadName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Display name of the shared squad."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list of up to 10 joined member Firebase UIDs."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Display name of the member who made the latest update."
+        },
+        "appVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "activeTable": {
+          "type": "string",
+          "enum": ["table1", "table2"]
+        },
+        "tables": {
+          "type": "object"
+        },
+        "challenges": {
+          "type": "array"
+        },
+        "champions": {
+          "type": "object"
+        },
+        "archive": {
+          "type": "array"
+        },
+        "debts": {
+          "type": "array"
+        },
+        "draw": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "squadName",
+        "memberUids",
+        "updatedBy",
+        "appVersion",
+        "activeTable",
+        "tables",
+        "challenges",
+        "champions",
+        "archive",
+        "debts",
+        "draw",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only Shilla Plus account profile document."
+    },
+    "/users/{userId}/snapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/UserSnapshot" },
+      "description": "Owner-only cloud state snapshot (document ID 'main') synced across devices without storing audio files."
+    },
+    "/sharedSquads/{squadCode}": {
+      "schema": { "$ref": "#/entities/SharedSquad" },
+      "description": "Code-addressed shared squad state allowing up to 10 verified Google members to sync seamlessly across devices."
+    }
+  }
+}
