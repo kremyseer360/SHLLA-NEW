@@ -13,7 +13,6 @@ import {
   KingdomOrderModal,
   NamesModal,
   SafeCalculatorModal,
-  VerticalHistoryModal,
 } from './components/Modals';
 import { AccountModal } from './components/AccountModal';
 import { FloatingMusicDock } from './components/FloatingMusicDock';
@@ -52,7 +51,7 @@ import {
   saveAccountStateSnapshot,
   type AccountsStore,
 } from './utils/accounts';
-import { computeStandings } from './utils/gameRules';
+import { computeStandings, getTeamDisplayScores } from './utils/gameRules';
 import { generateResultsCardDataUrl } from './utils/canvasExport';
 import { loadAppState, saveAppState } from './utils/storage';
 import { getSessionClientId, openRoomWebSocket, pushEncryptedRoom } from './utils/sync';
@@ -75,7 +74,6 @@ export default function App() {
   const [orderOpen, setOrderOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [musicOpen, setMusicOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [adjustTarget, setAdjustTarget] = useState<{ game: GameKey; playerIdx: number } | null>(null);
   const [preview, setPreview] = useState<{ dataUrl: string; title: string } | null>(null);
 
@@ -447,15 +445,29 @@ export default function App() {
     let winnerName = '';
 
     if (game === 'trix') {
-      scores = [...tbl.trix.scores];
-      modeLabel = tbl.trix.mode === 'teams' ? 'فرق' : 'فردي';
       rounds = tbl.trix.history.length;
-      winnerName = tbl.players[computeStandings(scores)[0].index];
+      if (tbl.trix.mode === 'teams') {
+        modeLabel = 'فرق (شراكة)';
+        participants = [...tbl.teams];
+        scores = [...getTeamDisplayScores(tbl.trix.scores)];
+        winnerName = tbl.teams[computeStandings(scores)[0].index];
+      } else {
+        scores = [...tbl.trix.scores];
+        modeLabel = 'فردي';
+        winnerName = tbl.players[computeStandings(scores)[0].index];
+      }
     } else if (game === 'complex') {
-      scores = [...tbl.complex.scores];
-      modeLabel = tbl.complex.mode === 'teams' ? 'فرق' : 'فردي';
       rounds = tbl.complex.history.length;
-      winnerName = tbl.players[computeStandings(scores)[0].index];
+      if (tbl.complex.mode === 'teams') {
+        modeLabel = 'فرق (شراكة)';
+        participants = [...tbl.teams];
+        scores = [...getTeamDisplayScores(tbl.complex.scores)];
+        winnerName = tbl.teams[computeStandings(scores)[0].index];
+      } else {
+        scores = [...tbl.complex.scores];
+        modeLabel = 'فردي';
+        winnerName = tbl.players[computeStandings(scores)[0].index];
+      }
     } else if (game === 'syrian') {
       scores = [...tbl.syrian.scores];
       modeLabel = 'شراكة 41';
@@ -502,22 +514,40 @@ export default function App() {
 
   const shareGameCard = async (game: GameKey) => {
     const tbl = activeTable;
-    const isClassic = game === 'classic';
-    const names = isClassic ? tbl.teams : tbl.players;
+    const isMergedTeams =
+      game === 'classic' ||
+      (game === 'trix' && tbl.trix.mode === 'teams') ||
+      (game === 'complex' && tbl.complex.mode === 'teams');
+    const names = isMergedTeams
+      ? game === 'classic'
+        ? tbl.teams
+        : [
+            `${tbl.teams[0]} (${tbl.players[0]} · ${tbl.players[1]})`,
+            `${tbl.teams[1]} (${tbl.players[2]} · ${tbl.players[3]})`,
+          ]
+      : tbl.players;
     const scores =
       game === 'trix'
-        ? tbl.trix.scores
+        ? tbl.trix.mode === 'teams'
+          ? [...getTeamDisplayScores(tbl.trix.scores)]
+          : tbl.trix.scores
         : game === 'complex'
-          ? tbl.complex.scores
+          ? tbl.complex.mode === 'teams'
+            ? [...getTeamDisplayScores(tbl.complex.scores)]
+            : tbl.complex.scores
           : game === 'syrian'
             ? tbl.syrian.scores
             : tbl.classic.scores;
     const standings = computeStandings(scores);
     const gameLabel =
       game === 'trix'
-        ? 'تركس عادي'
+        ? tbl.trix.mode === 'teams'
+          ? 'تركس شراكة'
+          : 'تركس عادي'
         : game === 'complex'
-          ? 'تركس كمبلكس'
+          ? tbl.complex.mode === 'teams'
+            ? 'كمبلكس شراكة'
+            : 'تركس كمبلكس'
           : game === 'syrian'
             ? 'طرنيب سوري 41'
             : 'طرنيب عادي';
@@ -733,7 +763,6 @@ export default function App() {
             onUpdate={(trix) => updateActiveTable((tbl) => ({ ...tbl, trix }))}
             onOpenOrderModal={() => setOrderOpen(true)}
             onOpenAdjust={(playerIdx) => setAdjustTarget({ game: 'trix', playerIdx })}
-            onOpenHistory={() => setHistoryOpen(true)}
             onArchive={() => archiveGame('trix')}
             onShare={() => shareGameCard('trix')}
             onChallengeEvent={recordChallengeEvent}
@@ -1036,15 +1065,6 @@ export default function App() {
       />
 
       <SafeCalculatorModal open={calcOpen} onClose={() => setCalcOpen(false)} />
-
-      <VerticalHistoryModal
-        open={historyOpen}
-        players={activeTable.players}
-        teams={activeTable.trix.mode === 'teams' ? activeTable.teams : undefined}
-        defaultGroupByTeam={activeTable.trix.mode === 'teams'}
-        history={activeTable.trix.history}
-        onClose={() => setHistoryOpen(false)}
-      />
 
       <ImagePreviewModal
         dataUrl={preview?.dataUrl || null}

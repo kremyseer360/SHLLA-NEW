@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ArchiveRecord, HistoryEntry } from '../types/shilla';
 import {
+  buildHistoryKingdomGroups,
   combinePartnerDeltas,
   computeSeasonStats,
   deleteHistoryEntry,
@@ -114,3 +115,30 @@ test('computeSeasonStats ranks champions and finds highest score & favorite game
   assert.equal(stats.leaderboard[1].wins, 1);
   assert.equal(stats.recentScores.length, 3);
 });
+
+test('buildHistoryKingdomGroups creates clean transition dividers and ignores missing metadata', () => {
+  const players = ['أحمد', 'خالد', 'عمر', 'يوسف'];
+  const nonKingdom = buildHistoryKingdomGroups(sampleHistory, players);
+  assert.equal(nonKingdom.length, 1);
+  assert.equal(nonKingdom[0].ownerName, undefined);
+  assert.equal(nonKingdom[0].entries.length, 3);
+
+  const trixHistory: HistoryEntry[] = [
+    { id: 't1', timestamp: 1, label: 'شيخ الكبة', kingdomIndex: 0, kingdomOwner: 0, deltas: [-75, 0, 0, 0], snapshot: null },
+    { id: 't2', timestamp: 2, label: 'تعديل يدوي', isAdjust: true, deltas: [0, 0, 0, 0], snapshot: null },
+    { id: 't3', timestamp: 3, label: 'الديناري', kingdomIndex: 0, kingdomOwner: 0, deltas: [-30, -40, -20, -40], snapshot: null },
+    { id: 't4', timestamp: 4, label: 'البنات', kingdomIndex: 1, kingdomOwner: 1, deltas: [-25, -25, -25, -25], snapshot: null },
+    { id: 't5', timestamp: 5, label: 'التركس', kingdomIndex: 1, kingdomOwner: 1, deltas: [200, 150, 100, 50], snapshot: null },
+  ];
+
+  const groups = buildHistoryKingdomGroups(trixHistory, players);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].ownerName, 'أحمد');
+  assert.equal(groups[0].prevOwnerName, undefined);
+  assert.equal(groups[0].roundCount, 3);
+  assert.equal(groups[1].ownerName, 'خالد');
+  assert.equal(groups[1].prevOwnerName, 'أحمد');
+  assert.equal(groups[1].roundCount, 2);
+  assert.deepEqual(buildHistoryKingdomGroups([], players), []);
+});
+

@@ -5,10 +5,11 @@ import {
   calculateComplexAllDeltas,
   calculateTrixOrderDeltas,
   getDefaultKingdomOrder,
+  setClampedSharedCount,
 } from '../utils/gameRules';
 import { deleteHistoryEntry, editHistoryEntry, getDealerIndex } from '../utils/statsAndRounds';
 import { playSfx } from '../utils/sfx';
-import { CountStepper, DealerBadge, RoundHistoryList, Scoreboard4 } from './ScoreWidgets';
+import { CountStepper, DealerBadge, PlayerChipPicker, RoundHistoryList, Scoreboard4 } from './ScoreWidgets';
 
 interface ComplexViewProps {
   players: [string, string, string, string];
@@ -318,34 +319,45 @@ export function ComplexView({
         {activeContract === 'complexAll' ? (
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="lounge-subtle rounded-xl p-3 space-y-2">
-                <div className="text-xs font-bold">شيخ الكبة (−75 / دبل −150)</div>
-                <select
-                  value={sheikhEater}
-                  onChange={(e) => setSheikhEater(Number(e.target.value))}
-                  className="w-full h-10 px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-sm"
-                >
-                  {players.map((p, i) => (
-                    <option key={i} value={i}>أكله: {p}</option>
-                  ))}
-                </select>
+              <div className="lounge-subtle rounded-2xl p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={sheikhDoubled} onChange={(e) => setSheikhDoubled(e.target.checked)} className="accent-amber-500" />
-                    <span>مدبّل</span>
-                  </label>
-                  {sheikhDoubled && (
-                    <select
-                      value={sheikhDoubler}
-                      onChange={(e) => setSheikhDoubler(Number(e.target.value))}
-                      className="h-9 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs"
-                    >
-                      {players.map((p, i) => (
-                        <option key={i} value={i}>الدبل: {p}</option>
-                      ))}
-                    </select>
-                  )}
+                  <div className="text-xs font-bold">
+                    شيخ الكبة <span className="num text-[var(--ink-muted)]">({sheikhDoubled ? '−150' : '−75'})</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSheikhDoubled((v) => !v)}
+                    className={`h-8 px-3 rounded-lg border text-xs font-extrabold transition-all duration-200 active:scale-95 cursor-pointer ${
+                      sheikhDoubled
+                        ? 'bg-[#e8b84b] border-[#f6d97e] text-[#1c1303] shadow-[0_4px_14px_-4px_rgba(232,184,75,0.6)] animate-chip-pop'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
+                    }`}
+                  >
+                    {sheikhDoubled ? '×2 مدبّل ✓' : 'دبل ×2'}
+                  </button>
                 </div>
+                <PlayerChipPicker
+                  names={players}
+                  selectedIdx={sheikhEater}
+                  onSelect={setSheikhEater}
+                  tone="rose"
+                  compact
+                  ariaLabel="من أكل شيخ الكبة"
+                />
+                {sheikhDoubled && (
+                  <div className="animate-reveal-panel pt-2 border-t border-[#e8b84b]/25 space-y-1.5">
+                    <div className="text-[11px] font-bold text-[var(--accent-emerald)]">من الذي دبّل الشيخ؟</div>
+                    <PlayerChipPicker
+                      names={players}
+                      selectedIdx={sheikhDoubler}
+                      onSelect={setSheikhDoubler}
+                      tone="emerald"
+                      compact
+                      badgeText="+75"
+                      ariaLabel="من دبّل الشيخ"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="lounge-subtle rounded-xl p-3 flex flex-col justify-center gap-1 text-xs">
@@ -365,7 +377,23 @@ export function ComplexView({
             </div>
 
             <div className="space-y-2">
-              <div className="text-xs font-semibold text-[var(--ink-secondary)]">البنات (المطلوب 4)</div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--ink-secondary)]">البنات (المطلوب 4)</span>
+                <div className="flex items-center gap-2">
+                  {banatSum > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setBanatCounts([0, 0, 0, 0])}
+                      className="text-[11px] font-semibold text-[var(--accent-rose)] hover:underline cursor-pointer"
+                    >
+                      تصفير
+                    </button>
+                  )}
+                  <span className={`num font-bold ${banatSum === 4 ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-gold)]'}`}>
+                    {banatSum}/4
+                  </span>
+                </div>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {players.map((p, i) => (
                   <CountStepper
@@ -373,11 +401,9 @@ export function ComplexView({
                     label={p}
                     sublabel={`-${banatCounts[i] * 25}`}
                     value={banatCounts[i]}
-                    max={4}
-                    onChange={(v) => {
-                      const next = [...banatCounts] as [number, number, number, number];
-                      next[i] = v;
-                      setBanatCounts(next);
+                    max={banatCounts[i] + Math.max(0, 4 - banatSum)}
+                    onStep={(delta) => {
+                      setBanatCounts((prev) => setClampedSharedCount(prev, i, prev[i] + delta, 4));
                     }}
                   />
                 ))}
@@ -385,7 +411,23 @@ export function ComplexView({
             </div>
 
             <div className="space-y-2">
-              <div className="text-xs font-semibold text-[var(--ink-secondary)]">الديناري (المطلوب 13)</div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--ink-secondary)]">الديناري (المطلوب 13)</span>
+                <div className="flex items-center gap-2">
+                  {dinariSum > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setDinariCounts([0, 0, 0, 0])}
+                      className="text-[11px] font-semibold text-[var(--accent-rose)] hover:underline cursor-pointer"
+                    >
+                      تصفير
+                    </button>
+                  )}
+                  <span className={`num font-bold ${dinariSum === 13 ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-gold)]'}`}>
+                    {dinariSum === 13 ? '13/13 ✓' : `${dinariSum}/13 (متبقي ${Math.max(0, 13 - dinariSum)})`}
+                  </span>
+                </div>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {players.map((p, i) => (
                   <CountStepper
@@ -393,10 +435,9 @@ export function ComplexView({
                     label={p}
                     sublabel={`-${dinariCounts[i] * 10}`}
                     value={dinariCounts[i]}
-                    onChange={(v) => {
-                      const next = [...dinariCounts] as [number, number, number, number];
-                      next[i] = v;
-                      setDinariCounts(next);
+                    max={dinariCounts[i] + Math.max(0, 13 - dinariSum)}
+                    onStep={(delta) => {
+                      setDinariCounts((prev) => setClampedSharedCount(prev, i, prev[i] + delta, 13));
                     }}
                   />
                 ))}
@@ -404,7 +445,23 @@ export function ComplexView({
             </div>
 
             <div className="space-y-2">
-              <div className="text-xs font-semibold text-[var(--ink-secondary)]">اللطوش (المطلوب 13)</div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--ink-secondary)]">اللطوش (المطلوب 13)</span>
+                <div className="flex items-center gap-2">
+                  {latooshSum > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setLatooshCounts([0, 0, 0, 0])}
+                      className="text-[11px] font-semibold text-[var(--accent-rose)] hover:underline cursor-pointer"
+                    >
+                      تصفير
+                    </button>
+                  )}
+                  <span className={`num font-bold ${latooshSum === 13 ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-gold)]'}`}>
+                    {latooshSum === 13 ? '13/13 ✓' : `${latooshSum}/13 (متبقي ${Math.max(0, 13 - latooshSum)})`}
+                  </span>
+                </div>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {players.map((p, i) => (
                   <CountStepper
@@ -412,10 +469,9 @@ export function ComplexView({
                     label={p}
                     sublabel={`-${latooshCounts[i] * 15}`}
                     value={latooshCounts[i]}
-                    onChange={(v) => {
-                      const next = [...latooshCounts] as [number, number, number, number];
-                      next[i] = v;
-                      setLatooshCounts(next);
+                    max={latooshCounts[i] + Math.max(0, 13 - latooshSum)}
+                    onStep={(delta) => {
+                      setLatooshCounts((prev) => setClampedSharedCount(prev, i, prev[i] + delta, 13));
                     }}
                   />
                 ))}

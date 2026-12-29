@@ -17,6 +17,7 @@ import {
   getSyrianMinBid,
   runSquadDraw,
   safeEvaluateExpression,
+  setClampedSharedCount,
 } from './gameRules.ts';
 
 test('getDefaultKingdomOrder wraps clockwise around 4 seats', () => {
@@ -115,6 +116,14 @@ test('ComplexAll combines sheikh + banat + dinari + latoosh accurately', () => {
   // p2: +75 -25 -30 -45 = -25
   // p3: 0 -25 -30 -45 = -100
   assert.deepEqual(res.deltas, [-275, -100, -25, -100]);
+});
+
+test('setClampedSharedCount never lets Dinari/Latoosh exceed 13 or drop below 0', () => {
+  assert.deepEqual(setClampedSharedCount([8, 4, 0, 0], 2, 5, 13), [8, 4, 1, 0]);
+  assert.deepEqual(setClampedSharedCount([8, 4, 1, 0], 3, 1, 13), [8, 4, 1, 0]);
+  assert.deepEqual(setClampedSharedCount([0, 4, 1, 0], 0, -2, 13), [0, 4, 1, 0]);
+  assert.deepEqual(setClampedSharedCount([1, 1, 1, 1], 0, 2, 4), [1, 1, 1, 1]);
+  assert.deepEqual(setClampedSharedCount([0, 1, 1, 1], 0, 2, 4), [1, 1, 1, 1]);
 });
 
 test('Syrian 41 enforces min bid thresholds, total >= 11, double x2, and partner > 0 win rule', () => {

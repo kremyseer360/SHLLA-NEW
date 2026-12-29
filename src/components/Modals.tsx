@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, BookmarkPlus, Delete, Download, Share2, Trash2, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, BookmarkPlus, Crown, Delete, Download, GripVertical, Share2, Trash2, X } from 'lucide-react';
 import type { HistoryEntry, SavedSquadProfile } from '../types/shilla';
 import { safeEvaluateExpression } from '../utils/gameRules';
-import { combinePartnerDeltas } from '../utils/statsAndRounds';
+import { buildHistoryKingdomGroups, combinePartnerDeltas } from '../utils/statsAndRounds';
 
 function ModalFrame({
   title,
@@ -189,6 +189,20 @@ export function NamesModal({
   );
 }
 
+const ORDER_ROW_HEIGHT = 60;
+const ORDER_ROW_GAP = 10;
+const ORDER_ROW_STEP = ORDER_ROW_HEIGHT + ORDER_ROW_GAP;
+
+function reorderArray<T>(items: T[], fromIdx: number, toIdx: number): T[] {
+  if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= items.length || toIdx >= items.length) {
+    return items;
+  }
+  const next = [...items];
+  const [moved] = next.splice(fromIdx, 1);
+  next.splice(toIdx, 0, moved);
+  return next;
+}
+
 export function KingdomOrderModal({
   open,
   players,
@@ -203,57 +217,237 @@ export function KingdomOrderModal({
   onClose: () => void;
 }) {
   const [list, setList] = useState(order);
+  const [dragState, setDragState] = useState<{
+    pointerId: number;
+    playerId: number;
+    startIdx: number;
+    targetIdx: number;
+    startClientY: number;
+    deltaY: number;
+  } | null>(null);
+  const dragRef = useRef(dragState);
+  dragRef.current = dragState;
+
   useEffect(() => {
-    if (open) setList(order);
+    if (open) {
+      setList(order);
+      setDragState(null);
+    }
   }, [open, order]);
+
   if (!open) return null;
 
   const move = (idx: number, dir: -1 | 1) => {
     const target = idx + dir;
     if (target < 0 || target >= list.length) return;
-    const next = [...list];
-    [next[idx], next[target]] = [next[target], next[idx]];
-    setList(next);
+    setList((prev) => reorderArray(prev, idx, target));
   };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>, playerId: number, idx: number) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    // Ignore drags that begin on the up/down fallback buttons
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragState({
+      pointerId: e.pointerId,
+      playerId,
+      startIdx: idx,
+      targetIdx: idx,
+      startClientY: e.clientY,
+      deltaY: 0,
+    });
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const current = dragRef.current;
+    if (!current || current.pointerId !== e.pointerId) return;
+    const rawY = current.startIdx * ORDER_ROW_STEP + (e.clientY - current.startClientY);
+    const maxY = (list.length - 1) * ORDER_ROW_STEP;
+    const clampedDelta = Math.max(-current.startIdx * ORDER_ROW_STEP - 14, Math.min(maxY - current.startIdx * ORDER_ROW_STEP + 14, e.clientY - current.startClientY));
+    const clampedCenter = Math.max(0, Math.min(maxY, rawY));
+    const nextTarget = Math.max(0, Math.min(list.length - 1, Math.round(clampedCenter / ORDER_ROW_STEP)));
+
+    if (nextTarget !== current.targetIdx && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(8);
+    }
+
+    setDragState({
+      ...current,
+      deltaY: clampedDelta,
+      targetIdx: nextTarget,
+    });
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const current = dragRef.current;
+    if (!current || current.pointerId !== e.pointerId) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore if already released by browser
+      }
+    }
+    if (current.startIdx !== current.targetIdx) {
+      setList((prev) => reorderArray(prev, current.startIdx, current.targetIdx));
+    }
+    setDragState(null);
+  };
+
+  const getVisualSlot = (currentIdx: number): number => {
+    if (!dragState) return currentIdx;
+    const { startIdx, targetIdx } = dragState;
+    if (currentIdx === startIdx) return targetIdx;
+    if (startIdx < targetIdx && currentIdx > startIdx && currentIdx <= targetIdx) {
+      return currentIdx - 1;
+    }
+    if (startIdx > targetIdx && currentIdx >= targetIdx && currentIdx < startIdx) {
+      return currentIdx + 1;
+    }
+    return currentIdx;
+  };
+
+  const containerHeight = list.length * ORDER_ROW_HEIGHT + Math.max(0, list.length - 1) * ORDER_ROW_GAP;
 
   return (
     <ModalFrame title="ترتيب الممالك (7♥️)" onClose={onClose}>
-      <div className="space-y-2.5">
-        {list.map((pIdx, pos) => (
-          <div key={pIdx} className="lounge-subtle rounded-xl p-3 flex items-center justify-between">
-            <span className="text-sm font-bold">
-              <span className="num text-[var(--accent-gold)] ml-2">#{pos + 1}</span>
-              {players[pIdx]}
-            </span>
-            <div className="flex gap-1">
-              <button
-                type="button"
-                onClick={() => move(pos, -1)}
-                disabled={pos === 0}
-                className="w-8 h-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center disabled:opacity-30 cursor-pointer"
-                aria-label="لأعلى"
-              >
-                <ArrowUp className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => move(pos, 1)}
-                disabled={pos === list.length - 1}
-                className="w-8 h-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center disabled:opacity-30 cursor-pointer"
-                aria-label="لأسفل"
-              >
-                <ArrowDown className="w-4 h-4" />
-              </button>
-            </div>
+      <div className="space-y-3">
+        <p className="text-xs text-[var(--ink-muted)] leading-relaxed flex items-center gap-1.5">
+          <GripVertical className="w-3.5 h-3.5 text-[var(--accent-gold)] shrink-0" />
+          <span>اسحب أي اسم بإصبعك وحطّه بمكانه — اللي بالمركز #1 يأخذ <strong className="text-rose-400">7♥️</strong></span>
+        </p>
+
+        {/* Relative track with smooth absolute spring-positioned player cards */}
+        <div className="px-2.5 py-3 overflow-visible">
+          <div className="relative w-full" style={{ height: `${containerHeight}px` }}>
+            {/* Fixed slot indices & magnetic drop highlight */}
+            {list.map((_, slotIdx) => {
+              const isDropTarget = dragState !== null && dragState.targetIdx === slotIdx;
+              return (
+                <div
+                  key={`slot-${slotIdx}`}
+                  aria-hidden="true"
+                  className={`absolute left-0 right-0 rounded-2xl pointer-events-none transition-all duration-200 ${
+                    isDropTarget
+                      ? 'border-2 border-dashed border-[#e8b84b]/70 bg-[#e8b84b]/[0.08]'
+                      : 'border border-transparent bg-transparent'
+                  }`}
+                  style={{
+                    height: `${ORDER_ROW_HEIGHT}px`,
+                    transform: `translate3d(0, ${slotIdx * ORDER_ROW_STEP}px, 0)`,
+                  }}
+                />
+              );
+            })}
+
+            {/* Draggable flying player cards */}
+            {list.map((pIdx, pos) => {
+              const isDragging = dragState?.playerId === pIdx;
+              const visualSlot = getVisualSlot(pos);
+              const translateY = isDragging
+                ? dragState.startIdx * ORDER_ROW_STEP + dragState.deltaY
+                : visualSlot * ORDER_ROW_STEP;
+              const isFirst = visualSlot === 0;
+
+              return (
+                <div
+                  key={pIdx}
+                  onPointerDown={(e) => handlePointerDown(e, pIdx, pos)}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={finishDrag}
+                  onPointerCancel={finishDrag}
+                  className={`absolute left-0 right-0 rounded-2xl px-3 flex items-center justify-between touch-none select-none ${
+                    isDragging
+                      ? 'cursor-grabbing bg-gradient-to-l from-[#4a1023] via-[#1c1a14] to-[#0f3e2e] border border-[#f2c863]/85 ring-2 ring-[#e8b84b]/35 shadow-[0_22px_40px_-10px_rgba(0,0,0,0.8),0_0_24px_-4px_rgba(232,184,75,0.45)]'
+                      : isFirst
+                        ? 'cursor-grab bg-gradient-to-l from-[#4a1023]/75 to-[#162620]/90 border border-rose-400/45 shadow-md hover:border-[#e8b84b]/55'
+                        : 'cursor-grab lounge-subtle border border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                  }`}
+                  style={{
+                    height: `${ORDER_ROW_HEIGHT}px`,
+                    zIndex: isDragging ? 30 : 10,
+                    transform: isDragging
+                      ? `translate3d(0, ${translateY}px, 0) scale(1.045) rotate(-1.2deg)`
+                      : `translate3d(0, ${translateY}px, 0) scale(1) rotate(0deg)`,
+                    transition: isDragging
+                      ? 'box-shadow 180ms ease, border-color 180ms ease, background-color 180ms ease'
+                      : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 200ms ease',
+                    willChange: 'transform',
+                  }}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                        isDragging
+                          ? 'bg-[#e8b84b]/25 text-[#f7d674]'
+                          : 'bg-[var(--bg-surface)]/80 text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      <GripVertical className="w-4 h-4" />
+                    </span>
+
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`num text-xs font-extrabold px-1.5 py-0.5 rounded-md ${
+                            isFirst
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : 'bg-[var(--bg-surface)]/70 text-[var(--accent-gold)]'
+                          }`}
+                        >
+                          #{visualSlot + 1}
+                        </span>
+                        <span className="text-sm font-bold text-[var(--ink-primary)] truncate">
+                          {players[pIdx]}
+                        </span>
+                      </div>
+                      {isFirst && (
+                        <div className="text-[10px] font-semibold text-rose-300/95 mt-0.5">
+                          صاحب 7♥️ · يبدأ الممالك
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        move(pos, -1);
+                      }}
+                      disabled={pos === 0 || isDragging}
+                      className="w-8 h-8 rounded-lg bg-[var(--bg-surface)]/90 flex items-center justify-center disabled:opacity-25 cursor-pointer transition hover:bg-[var(--accent-gold-soft)]"
+                      aria-label="لأعلى"
+                    >
+                      <ArrowUp className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        move(pos, 1);
+                      }}
+                      disabled={pos === list.length - 1 || isDragging}
+                      className="w-8 h-8 rounded-lg bg-[var(--bg-surface)]/90 flex items-center justify-center disabled:opacity-25 cursor-pointer transition hover:bg-[var(--accent-gold-soft)]"
+                      aria-label="لأسفل"
+                    >
+                      <ArrowDown className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        ))}
+        </div>
+
         <button
           type="button"
           onClick={() => {
             onSave(list);
             onClose();
           }}
-          className="w-full h-11 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold text-sm cursor-pointer mt-2"
+          className="w-full h-11 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold text-sm cursor-pointer shadow-md hover:brightness-105 active:scale-[0.99] transition"
         >
           اعتماد الترتيب
         </button>
@@ -514,24 +708,51 @@ export function VerticalHistoryModal({
                 </tr>
               </thead>
               <tbody>
-                {history.map((h) => {
-                  const rowVals = showGrouped ? combinePartnerDeltas(h.deltas) : h.deltas;
-                  return (
-                    <tr key={h.id} className="border-b border-[var(--border-hairline)] last:border-0">
-                      <td className="py-2.5 pl-2 font-medium whitespace-nowrap">{h.label}</td>
-                      {rowVals.map((d, i) => (
+                {buildHistoryKingdomGroups(history, players).map((group) => (
+                  <React.Fragment key={group.key}>
+                    {group.ownerName && (
+                      <tr className="bg-[var(--accent-gold-soft)]/55 border-b border-[var(--accent-gold)]/25">
                         <td
-                          key={i}
-                          className={`py-2.5 px-2 text-center num font-bold ${
-                            d > 0 ? 'text-[var(--accent-emerald)]' : d < 0 ? 'text-[var(--accent-rose)]' : 'text-[var(--ink-muted)]'
-                          }`}
+                          colSpan={showGrouped ? 3 : 5}
+                          className="py-1.5 px-2 text-center text-[11px] font-bold"
                         >
-                          {d > 0 ? `+${d}` : d}
+                          {group.prevOwnerName ? (
+                            <span className="inline-flex flex-wrap items-center justify-center gap-1.5">
+                              <span className="text-[var(--ink-muted)]">انتهت مملكة {group.prevOwnerName}</span>
+                              <span className="text-[var(--accent-gold)]">•</span>
+                              <Crown className="w-3 h-3 text-[var(--accent-gold)] shrink-0" />
+                              <span className="text-[var(--accent-gold)]">بدأت مملكة {group.ownerName}</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center justify-center gap-1.5 text-[var(--accent-gold)]">
+                              <Crown className="w-3 h-3 shrink-0" />
+                              <span>مملكة {group.ownerName}</span>
+                            </span>
+                          )}
                         </td>
-                      ))}
-                    </tr>
-                  );
-                })}
+                      </tr>
+                    )}
+                    {group.entries.map((h) => {
+                      const rowVals = showGrouped ? combinePartnerDeltas(h.deltas) : h.deltas;
+                      return (
+                        <tr key={h.id} className="border-b border-[var(--border-hairline)] last:border-0">
+                          <td className="py-2.5 pl-2 font-medium whitespace-nowrap">{h.label}</td>
+                          {rowVals.map((d, i) => (
+                            <td
+                              key={i}
+                              dir="ltr"
+                              className={`py-2.5 px-2 text-center num tabular-nums font-bold ${
+                                d > 0 ? 'text-[var(--accent-emerald)]' : d < 0 ? 'text-[var(--accent-rose)]' : 'text-[var(--ink-muted)]'
+                              }`}
+                            >
+                              {d > 0 ? `+${d}` : d}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </React.Fragment>
+                ))}
               </tbody>
               <tfoot>
                 <tr className="border-t border-[var(--border-strong)] font-bold">
@@ -539,7 +760,8 @@ export function VerticalHistoryModal({
                   {(showGrouped ? teamTotals : playerTotals).map((tot, i) => (
                     <td
                       key={i}
-                      className={`py-2.5 px-2 text-center num text-sm ${
+                      dir="ltr"
+                      className={`py-2.5 px-2 text-center num tabular-nums text-sm ${
                         tot > 0 ? 'text-[var(--accent-emerald)]' : tot < 0 ? 'text-[var(--accent-rose)]' : 'text-[var(--ink-primary)]'
                       }`}
                     >

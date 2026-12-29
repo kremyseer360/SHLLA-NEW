@@ -84,6 +84,82 @@ export function deleteHistoryEntry(
   };
 }
 
+export interface HistoryKingdomGroup {
+  key: string;
+  kingdomIndex?: number;
+  kingdomOwner?: number;
+  ownerName?: string;
+  prevOwnerName?: string;
+  entries: HistoryEntry[];
+  roundCount: number;
+}
+
+/**
+ * Groups chronological history entries by consecutive kingdom transitions.
+ * Entries without kingdom metadata (e.g. breaks/adjustments or non-kingdom games)
+ * stay attached to the active group so no spurious divider appears.
+ */
+export function buildHistoryKingdomGroups(
+  history: HistoryEntry[],
+  playerNames: string[]
+): HistoryKingdomGroup[] {
+  if (history.length === 0) return [];
+
+  const hasAnyKingdom = history.some(
+    (entry) => entry.kingdomIndex !== undefined || entry.kingdomOwner !== undefined
+  );
+  if (!hasAnyKingdom) {
+    return [
+      {
+        key: 'all',
+        entries: [...history],
+        roundCount: history.length,
+      },
+    ];
+  }
+
+  const groups: HistoryKingdomGroup[] = [];
+  for (const entry of history) {
+    const hasMeta = entry.kingdomIndex !== undefined || entry.kingdomOwner !== undefined;
+    const ownerIdx = entry.kingdomOwner;
+    const ownerName =
+      ownerIdx !== undefined && ownerIdx >= 0 && ownerIdx < playerNames.length
+        ? playerNames[ownerIdx]
+        : undefined;
+    const kIdx = entry.kingdomIndex;
+
+    const current = groups[groups.length - 1];
+    if (!hasMeta && current) {
+      current.entries.push(entry);
+      current.roundCount = current.entries.length;
+      continue;
+    }
+
+    const sameKingdom =
+      current &&
+      current.kingdomIndex === kIdx &&
+      current.kingdomOwner === ownerIdx;
+
+    if (current && sameKingdom) {
+      current.entries.push(entry);
+      current.roundCount = current.entries.length;
+    } else {
+      const prevOwnerName = current?.ownerName;
+      groups.push({
+        key: `k-${kIdx ?? 'x'}-${ownerIdx ?? 'x'}-${groups.length}`,
+        kingdomIndex: kIdx,
+        kingdomOwner: ownerIdx,
+        ownerName,
+        prevOwnerName,
+        entries: [entry],
+        roundCount: 1,
+      });
+    }
+  }
+
+  return groups;
+}
+
 export interface PlayerSeasonStat {
   name: string;
   wins: number;

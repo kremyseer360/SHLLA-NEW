@@ -12,7 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { AppView, ShillaAppState, TableState } from '../types/shilla';
-import { computeStandings } from '../utils/gameRules';
+import { computeStandings, getTeamDisplayScores } from '../utils/gameRules';
 import { TiltCard3D } from './TiltCard3D';
 import {
   LuxuryComplexIcon,
@@ -48,10 +48,14 @@ export function HomeLounge({
   const openDebts = state.debts.filter((d) => !d.settled).length;
 
   const trixLeader = table.trix.started
-    ? table.players[computeStandings(table.trix.scores)[0].index]
+    ? table.trix.mode === 'teams'
+      ? table.teams[computeStandings([...getTeamDisplayScores(table.trix.scores)])[0].index]
+      : table.players[computeStandings(table.trix.scores)[0].index]
     : null;
   const complexLeader = table.complex.started
-    ? table.players[computeStandings(table.complex.scores)[0].index]
+    ? table.complex.mode === 'teams'
+      ? table.teams[computeStandings([...getTeamDisplayScores(table.complex.scores)])[0].index]
+      : table.players[computeStandings(table.complex.scores)[0].index]
     : null;
   const syrianLeader = table.syrian.started
     ? table.players[computeStandings(table.syrian.scores)[0].index]

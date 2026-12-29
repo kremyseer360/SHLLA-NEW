@@ -3,7 +3,6 @@ import {
   Archive,
   Check,
   Crown,
-  ListOrdered,
   RotateCcw,
   Share2,
   ShieldAlert,
@@ -22,11 +21,12 @@ import {
   calculateSheikhDeltas,
   calculateTrixOrderDeltas,
   getDefaultKingdomOrder,
+  setClampedSharedCount,
   TRIX_CONTRACTS,
 } from '../utils/gameRules';
 import { deleteHistoryEntry, editHistoryEntry, getDealerIndex } from '../utils/statsAndRounds';
 import { playSfx } from '../utils/sfx';
-import { CountStepper, DealerBadge, RoundHistoryList, Scoreboard4 } from './ScoreWidgets';
+import { CountStepper, DealerBadge, PlayerChipPicker, RoundHistoryList, Scoreboard4 } from './ScoreWidgets';
 
 const CONTRACT_LABELS: Record<TrixContract, string> = {
   sheikh: 'شيخ الكبة',
@@ -43,7 +43,6 @@ interface TrixViewProps {
   onUpdate: (next: TrixState) => void;
   onOpenOrderModal: () => void;
   onOpenAdjust: (playerIdx: number) => void;
-  onOpenHistory: () => void;
   onArchive: () => void;
   onShare: () => void;
   onChallengeEvent: (id: 'ch_sheikh' | 'ch_clean' | 'ch_trix1', playerName: string) => void;
@@ -58,7 +57,6 @@ export function TrixView({
   onUpdate,
   onOpenOrderModal,
   onOpenAdjust,
-  onOpenHistory,
   onArchive,
   onShare,
   onChallengeEvent,
@@ -468,14 +466,6 @@ export function TrixView({
             </button>
             <button
               type="button"
-              onClick={onOpenHistory}
-              className="h-8 px-2.5 rounded-lg bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] flex items-center gap-1 cursor-pointer"
-            >
-              <ListOrdered className="w-3.5 h-3.5" />
-              <span>السجل ({state.history.length})</span>
-            </button>
-            <button
-              type="button"
               onClick={handleUndo}
               disabled={!state.history.length}
               className="h-8 px-2.5 rounded-lg bg-[var(--bg-subtle)] text-xs font-semibold disabled:opacity-40 flex items-center gap-1 cursor-pointer"
@@ -591,40 +581,38 @@ export function TrixView({
         </div>
 
         {showBreakBox && (
-          <div className="rounded-2xl p-4 bg-[var(--accent-rose-soft)] border border-[var(--accent-rose)]/25 space-y-3">
+          <div className="animate-reveal-panel rounded-2xl p-4 bg-[var(--accent-rose-soft)] border border-[var(--accent-rose)]/25 space-y-3">
             <div className="text-xs font-bold text-[var(--accent-rose)]">
               تسجيل كسر التركس (−50 على اللاعب المخالف وإعادة فتح التركس)
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <select
-                value={breakPlayer}
-                onChange={(e) => setBreakPlayer(Number(e.target.value))}
-                className="h-10 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-sm"
-                aria-label="اللاعب المخالف"
-              >
-                {players.map((p, idx) => (
-                  <option key={idx} value={idx}>
-                    اللاعب: {p}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={breakKingdom}
-                onChange={(e) => setBreakKingdom(Number(e.target.value))}
-                className="h-10 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-sm"
-                aria-label="المملكة المعاد فتحها"
-              >
-                {state.kingdomOrder.map((pIdx, kIdx) => (
-                  <option key={kIdx} value={kIdx}>
-                    مملكة: {players[pIdx]}
-                  </option>
-                ))}
-              </select>
+            <div className="space-y-2.5">
+              <div>
+                <div className="text-[11px] font-semibold text-[var(--ink-secondary)] mb-1.5">اللاعب المخالف:</div>
+                <PlayerChipPicker
+                  names={players}
+                  selectedIdx={breakPlayer}
+                  onSelect={setBreakPlayer}
+                  tone="rose"
+                  compact
+                  ariaLabel="اللاعب المخالف"
+                />
+              </div>
+              <div>
+                <div className="text-[11px] font-semibold text-[var(--ink-secondary)] mb-1.5">المملكة المعاد فتحها:</div>
+                <PlayerChipPicker
+                  names={state.kingdomOrder.map((pIdx) => players[pIdx])}
+                  selectedIdx={breakKingdom}
+                  onSelect={setBreakKingdom}
+                  tone="gold"
+                  compact
+                  ariaLabel="المملكة المعاد فتحها"
+                />
+              </div>
             </div>
             <button
               type="button"
               onClick={handleBreakTrix}
-              className="h-10 px-4 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer"
+              className="h-10 px-4 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer active:scale-95 transition"
             >
               تطبيق الكسر (−50)
             </button>
@@ -646,60 +634,55 @@ export function TrixView({
           <div className="space-y-4">
             <div>
               <div className="text-xs font-semibold text-[var(--ink-secondary)] mb-2">من أكل شيخ الكبة؟</div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {players.map((p, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setSheikhEater(idx)}
-                    className={`h-11 rounded-xl border text-sm font-semibold cursor-pointer ${
-                      sheikhEater === idx
-                        ? 'bg-[var(--accent-rose-soft)] border-[var(--accent-rose)] text-[var(--accent-rose)]'
-                        : 'bg-[var(--bg-subtle)] border-transparent text-[var(--ink-secondary)]'
-                    }`}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
+              <PlayerChipPicker
+                names={players}
+                selectedIdx={sheikhEater}
+                onSelect={setSheikhEater}
+                tone="rose"
+                badgeText={sheikhDoubled ? '-150' : '-75'}
+                ariaLabel="من أكل شيخ الكبة"
+              />
             </div>
 
-            <label className="lounge-subtle rounded-xl p-3 flex items-center justify-between cursor-pointer">
-              <span className="text-sm font-semibold">الشيخ مدبّل (×2)؟</span>
-              <input
-                type="checkbox"
-                checked={sheikhDoubled}
-                onChange={(e) => setSheikhDoubled(e.target.checked)}
-                className="w-5 h-5 accent-amber-500"
-              />
-            </label>
+            <button
+              type="button"
+              onClick={() => setSheikhDoubled((v) => !v)}
+              className={`w-full rounded-xl px-3.5 py-3 border flex items-center justify-between transition-all duration-200 active:scale-[0.98] cursor-pointer ${
+                sheikhDoubled
+                  ? 'bg-gradient-to-l from-[#4d350a]/85 to-[#1b2214]/90 border-[#f2c863]/75 text-[#fde8aa] shadow-[0_6px_18px_-8px_rgba(232,184,75,0.5)]'
+                  : 'lounge-subtle border-[var(--border-hairline)] text-[var(--ink-primary)] hover:border-[var(--border-strong)]'
+              }`}
+            >
+              <span className="text-sm font-bold">الشيخ مدبّل؟</span>
+              <span
+                className={`num text-xs font-extrabold px-2.5 py-1 rounded-lg transition-all ${
+                  sheikhDoubled
+                    ? 'bg-[#e8b84b] text-[#1c1303] animate-chip-pop'
+                    : 'bg-[var(--bg-surface)] text-[var(--ink-muted)]'
+                }`}
+              >
+                {sheikhDoubled ? '×2 مدبّل ✓' : 'تفعيل ×2'}
+              </span>
+            </button>
 
             {sheikhDoubled && (
-              <div>
-                <div className="text-xs font-semibold text-[var(--ink-secondary)] mb-2">من الذي دبّل الشيخ؟</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {players.map((p, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setSheikhDoubler(idx)}
-                      className={`h-11 rounded-xl border text-sm font-semibold cursor-pointer ${
-                        sheikhDoubler === idx
-                          ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
-                          : 'bg-[var(--bg-subtle)] border-transparent text-[var(--ink-secondary)]'
-                      }`}
-                    >
-                      {p}
-                    </button>
-                  ))}
-                </div>
+              <div className="animate-reveal-panel rounded-2xl p-3 bg-[var(--accent-emerald-soft)]/50 border border-[var(--accent-emerald)]/30 space-y-2">
+                <div className="text-xs font-bold text-[var(--accent-emerald)]">من الذي دبّل الشيخ؟</div>
+                <PlayerChipPicker
+                  names={players}
+                  selectedIdx={sheikhDoubler}
+                  onSelect={setSheikhDoubler}
+                  tone="emerald"
+                  badgeText="+75"
+                  ariaLabel="من دبّل الشيخ"
+                />
               </div>
             )}
 
             <button
               type="button"
               onClick={handleSaveSheikh}
-              className="w-full h-12 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold text-sm cursor-pointer"
+              className="w-full h-12 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold text-sm cursor-pointer active:scale-[0.99] transition shadow-md"
             >
               حفظ نتيجة شيخ الكبة
             </button>
@@ -707,25 +690,24 @@ export function TrixView({
         ) : activeContract === 'banat' ? (
           <div className="space-y-3">
             {banatEntries.map((entry, idx) => (
-              <div key={idx} className="lounge-subtle rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-bold">البنت #{idx + 1}</div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={entry.eaterIdx}
-                    onChange={(e) => {
-                      const next = [...banatEntries];
-                      next[idx] = { ...next[idx], eaterIdx: Number(e.target.value) };
-                      setBanatEntries(next);
-                    }}
-                    className="h-9 min-w-[122px] px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-medium"
-                    aria-label={`آكل البنت ${idx + 1}`}
-                  >
-                    {players.map((p, pIdx) => (
-                      <option key={pIdx} value={pIdx}>
-                        أكلها: {p}
-                      </option>
-                    ))}
-                  </select>
+              <div
+                key={idx}
+                className={`rounded-2xl p-3 border space-y-2.5 transition-all duration-200 ${
+                  entry.doubled
+                    ? 'bg-gradient-to-br from-[#2a1f09]/65 via-[var(--bg-subtle)] to-[#0d281f]/60 border-[#e8b84b]/45'
+                    : 'lounge-subtle border-[var(--border-hairline)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-lg bg-rose-500/20 text-rose-300 text-xs font-extrabold flex items-center justify-center num">
+                      {idx + 1}
+                    </span>
+                    <span className="text-xs font-bold">البنت #{idx + 1}</span>
+                    <span className="text-[11px] text-[var(--ink-muted)] num">
+                      ({entry.doubled ? '−50' : '−25'})
+                    </span>
+                  </div>
 
                   <button
                     type="button"
@@ -734,51 +716,75 @@ export function TrixView({
                       next[idx] = { ...next[idx], doubled: !next[idx].doubled };
                       setBanatEntries(next);
                     }}
-                    className={`h-9 px-3 rounded-lg text-xs font-bold cursor-pointer ${
+                    className={`h-8 px-3 rounded-lg border text-xs font-extrabold transition-all duration-200 active:scale-95 cursor-pointer ${
                       entry.doubled
-                        ? 'bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
-                        : 'bg-[var(--bg-surface)] text-[var(--ink-muted)]'
+                        ? 'bg-[#e8b84b] border-[#f6d97e] text-[#1c1303] shadow-[0_4px_14px_-4px_rgba(232,184,75,0.6)] animate-chip-pop'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
                     }`}
                   >
-                    {entry.doubled ? 'مدبّلة ✓' : 'دبل؟'}
+                    {entry.doubled ? '×2 مدبّلة ✓' : 'دبل ×2'}
                   </button>
+                </div>
 
-                  {entry.doubled && (
-                    <select
-                      value={entry.doublerIdx}
-                      onChange={(e) => {
+                <PlayerChipPicker
+                  names={players}
+                  selectedIdx={entry.eaterIdx}
+                  onSelect={(pIdx) => {
+                    const next = [...banatEntries];
+                    next[idx] = { ...next[idx], eaterIdx: pIdx };
+                    setBanatEntries(next);
+                  }}
+                  tone="rose"
+                  compact
+                  ariaLabel={`من أكل البنت ${idx + 1}`}
+                />
+
+                {entry.doubled && (
+                  <div className="animate-reveal-panel pt-2 border-t border-[#e8b84b]/25 space-y-1.5">
+                    <div className="text-[11px] font-bold text-[var(--accent-emerald)]">من الذي دبّل البنت؟</div>
+                    <PlayerChipPicker
+                      names={players}
+                      selectedIdx={entry.doublerIdx}
+                      onSelect={(pIdx) => {
                         const next = [...banatEntries];
-                        next[idx] = { ...next[idx], doublerIdx: Number(e.target.value) };
+                        next[idx] = { ...next[idx], doublerIdx: pIdx };
                         setBanatEntries(next);
                       }}
-                      className="h-9 min-w-[116px] px-3 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-medium"
-                      aria-label={`صاحب دبل البنت ${idx + 1}`}
-                    >
-                      {players.map((p, pIdx) => (
-                        <option key={pIdx} value={pIdx}>
-                          الدبل: {p}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+                      tone="emerald"
+                      compact
+                      badgeText="+25"
+                      ariaLabel={`صاحب دبل البنت ${idx + 1}`}
+                    />
+                  </div>
+                )}
               </div>
             ))}
             <button
               type="button"
               onClick={handleSaveBanat}
-              className="w-full h-12 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold text-sm cursor-pointer"
+              className="w-full h-12 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold text-sm cursor-pointer active:scale-[0.99] transition shadow-md"
             >
               حفظ نتيجة البنات الأربع
             </button>
           </div>
         ) : activeContract === 'dinari' ? (
           <div className="space-y-3">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-[var(--ink-secondary)]">وزّع 13 ورقة ديناري (كل ورقة −10)</span>
-              <span className={`num font-bold ${dinariSum === 13 ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-rose)]'}`}>
-                {dinariSum}/13
-              </span>
+              <div className="flex items-center gap-2">
+                {dinariSum > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDinariCounts([0, 0, 0, 0])}
+                    className="text-[11px] font-semibold text-[var(--accent-rose)] hover:underline cursor-pointer"
+                  >
+                    تصفير
+                  </button>
+                )}
+                <span className={`num font-bold ${dinariSum === 13 ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-gold)]'}`}>
+                  {dinariSum === 13 ? '13/13 مكتمل ✓' : `${dinariSum}/13 (متبقي ${Math.max(0, 13 - dinariSum)})`}
+                </span>
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {players.map((p, idx) => (
@@ -787,10 +793,9 @@ export function TrixView({
                   label={p}
                   sublabel={`-${dinariCounts[idx] * 10}`}
                   value={dinariCounts[idx]}
-                  onChange={(v) => {
-                    const next = [...dinariCounts] as [number, number, number, number];
-                    next[idx] = v;
-                    setDinariCounts(next);
+                  max={dinariCounts[idx] + Math.max(0, 13 - dinariSum)}
+                  onStep={(delta) => {
+                    setDinariCounts((prev) => setClampedSharedCount(prev, idx, prev[idx] + delta, 13));
                   }}
                 />
               ))}
@@ -806,11 +811,22 @@ export function TrixView({
           </div>
         ) : activeContract === 'latoosh' ? (
           <div className="space-y-3">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-[var(--ink-secondary)]">وزّع 13 لطشاً (كل لطش −15)</span>
-              <span className={`num font-bold ${latooshSum === 13 ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-rose)]'}`}>
-                {latooshSum}/13
-              </span>
+              <div className="flex items-center gap-2">
+                {latooshSum > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setLatooshCounts([0, 0, 0, 0])}
+                    className="text-[11px] font-semibold text-[var(--accent-rose)] hover:underline cursor-pointer"
+                  >
+                    تصفير
+                  </button>
+                )}
+                <span className={`num font-bold ${latooshSum === 13 ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-gold)]'}`}>
+                  {latooshSum === 13 ? '13/13 مكتمل ✓' : `${latooshSum}/13 (متبقي ${Math.max(0, 13 - latooshSum)})`}
+                </span>
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {players.map((p, idx) => (
@@ -819,10 +835,9 @@ export function TrixView({
                   label={p}
                   sublabel={`-${latooshCounts[idx] * 15}`}
                   value={latooshCounts[idx]}
-                  onChange={(v) => {
-                    const next = [...latooshCounts] as [number, number, number, number];
-                    next[idx] = v;
-                    setLatooshCounts(next);
+                  max={latooshCounts[idx] + Math.max(0, 13 - latooshSum)}
+                  onStep={(delta) => {
+                    setLatooshCounts((prev) => setClampedSharedCount(prev, idx, prev[idx] + delta, 13));
                   }}
                 />
               ))}

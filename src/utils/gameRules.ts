@@ -51,6 +51,23 @@ export function getTeamDisplayScores(
   return [scores[0] + scores[1], scores[2] + scores[3]];
 }
 
+export function setClampedSharedCount(
+  counts: [number, number, number, number],
+  idx: number,
+  rawNext: number,
+  totalLimit: number
+): [number, number, number, number] {
+  if (idx < 0 || idx > 3) return counts;
+  const safeLimit = Math.max(0, Math.trunc(totalLimit));
+  const othersSum = counts.reduce((acc, v, i) => (i === idx ? acc : acc + v), 0);
+  const allowedMax = Math.max(0, safeLimit - othersSum);
+  const clamped = Math.max(0, Math.min(allowedMax, Math.trunc(rawNext)));
+  if (clamped === counts[idx]) return counts;
+  const next: [number, number, number, number] = [...counts];
+  next[idx] = clamped;
+  return next;
+}
+
 export interface SheikhResult {
   deltas: [number, number, number, number];
   earnedSheikhChallenge: boolean;
