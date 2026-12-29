@@ -160,6 +160,183 @@ export function buildHistoryKingdomGroups(
   return groups;
 }
 
+export interface KingdomSummary {
+  ownerIdx: number;
+  ownerName: string;
+  nextOwnerName?: string;
+  rounds: number;
+  starName: string;
+  starDelta: number;
+  heaviestName: string;
+  heaviestDelta: number;
+}
+
+/**
+ * Summarizes a completed kingdom from history entries matching kingdomOwner/kingdomIndex.
+ */
+export function computeKingdomSummary(
+  history: HistoryEntry[],
+  kingdomOwnerIdx: number,
+  kingdomIndex: number,
+  playerNames: string[],
+  mode: 'individual' | 'teams' = 'individual',
+  teams?: [string, string],
+  nextOwnerIdx?: number,
+): KingdomSummary | null {
+  const entries = history.filter(
+    (h) => h.kingdomIndex === kingdomIndex && h.kingdomOwner === kingdomOwnerIdx,
+  );
+  if (entries.length === 0) return null;
+
+  const ownerName = playerNames[kingdomOwnerIdx] || '';
+  const nextOwnerName =
+    nextOwnerIdx !== undefined && nextOwnerIdx >= 0 && nextOwnerIdx < playerNames.length
+      ? playerNames[nextOwnerIdx]
+      : undefined;
+
+  if (mode === 'teams' && teams) {
+    const totals: [number, number] = [0, 0];
+    for (const e of entries) {
+      const [t0, t1] = combinePartnerDeltas(e.deltas);
+      totals[0] += t0;
+      totals[1] += t1;
+    }
+    const starIdx = totals[0] >= totals[1] ? 0 : 1;
+    const worstIdx = totals[0] <= totals[1] ? 0 : 1;
+    return {
+      ownerIdx: kingdomOwnerIdx,
+      ownerName,
+      nextOwnerName,
+      rounds: entries.length,
+      starName: teams[starIdx],
+      starDelta: totals[starIdx],
+      heaviestName: teams[worstIdx],
+      heaviestDelta: totals[worstIdx],
+    };
+  }
+
+  const totals = [0, 0, 0, 0];
+  for (const e of entries) {
+    for (let i = 0; i < 4; i++) {
+      totals[i] += Number(e.deltas[i]) || 0;
+    }
+  }
+  let starIdx = 0;
+  let worstIdx = 0;
+  for (let i = 1; i < 4; i++) {
+    if (totals[i] > totals[starIdx]) starIdx = i;
+    if (totals[i] < totals[worstIdx]) worstIdx = i;
+  }
+
+  return {
+    ownerIdx: kingdomOwnerIdx,
+    ownerName,
+    nextOwnerName,
+    rounds: entries.length,
+    starName: playerNames[starIdx] || '',
+    starDelta: totals[starIdx],
+    heaviestName: playerNames[worstIdx] || '',
+    heaviestDelta: totals[worstIdx],
+  };
+}
+
+export interface SessionAward {
+  id: 'champion' | 'clean' | 'trix_king' | 'heaviest_round';
+  title: string;
+  playerName: string;
+  detail: string;
+}
+
+/**
+ * Generates fun, grounded end-of-game Arabic awards from a finished Trix/Complex session.
+ */
+export function computeSessionAwards(
+  history: HistoryEntry[],
+  playerNames: string[],
+  scores: number[],
+): SessionAward[] {
+  if (history.length === 0 || playerNames.length === 0) return [];
+  const awards: SessionAward[] = [];
+
+  // 1) Overall leader
+  let champIdx = 0;
+  for (let i = 1; i < Math.min(4, scores.length); i++) {
+    if ((scores[i] ?? 0) > (scores[champIdx] ?? 0)) champIdx = i;
+  }
+  const champScore = scores[champIdx] ?? 0;
+  awards.push({
+    id: 'champion',
+    title: 'ملك السهرة',
+    playerName: playerNames[champIdx] || '',
+    detail: champScore > 0 ? `+${champScore}` : `${champScore}`,
+  });
+
+  // 2) Trix king (most points earned across Trix contract rounds)
+  const trixTotals = [0, 0, 0, 0];
+  let hasTrix = false;
+  for (const h of history) {
+    if (h.contract === 'trix') {
+      hasTrix = true;
+      for (let i = 0; i < 4; i++) trixTotals[i] += Number(h.deltas[i]) || 0;
+    }
+  }
+  if (hasTrix) {
+    let bestTrix = 0;
+    for (let i = 1; i < 4; i++) if (trixTotals[i] > trixTotals[bestTrix]) bestTrix = i;
+    awards.push({
+      id: 'trix_king',
+      title: 'ملك التركس',
+      playerName: playerNames[bestTrix] || '',
+      detail: `+${trixTotals[bestTrix]}`,
+    });
+  }
+
+  // 3) Cleanest player (most zero-penalty negative-contract rounds)
+  const cleanCounts = [0, 0, 0, 0];
+  for (const h of history) {
+    if (h.contract && h.contract !== 'trix' && !h.isAdjust && !h.isBreak) {
+      for (let i = 0; i < 4; i++) {
+        if ((Number(h.deltas[i]) || 0) >= 0) cleanCounts[i] += 1;
+      }
+    }
+  }
+  let cleanIdx = 0;
+  for (let i = 1; i < 4; i++) if (cleanCounts[i] > cleanCounts[cleanIdx]) cleanIdx = i;
+  if (cleanCounts[cleanIdx] > 0) {
+    awards.push({
+      id: 'clean',
+      title: 'الأكثر نظافة',
+      playerName: playerNames[cleanIdx] || '',
+      detail: `${cleanCounts[cleanIdx]} جولات بدون خصم`,
+    });
+  }
+
+  // 4) Heaviest single-round hit (fun squad banter!)
+  let worstVal = 0;
+  let worstIdx = -1;
+  let worstLabel = '';
+  for (const h of history) {
+    for (let i = 0; i < 4; i++) {
+      const d = Number(h.deltas[i]) || 0;
+      if (d < worstVal) {
+        worstVal = d;
+        worstIdx = i;
+        worstLabel = h.label;
+      }
+    }
+  }
+  if (worstIdx >= 0 && worstVal <= -75) {
+    awards.push({
+      id: 'heaviest_round',
+      title: 'أقوى ضربة',
+      playerName: playerNames[worstIdx] || '',
+      detail: `${worstVal} في ${worstLabel}`,
+    });
+  }
+
+  return awards;
+}
+
 export interface PlayerSeasonStat {
   name: string;
   wins: number;

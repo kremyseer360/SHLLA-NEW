@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Award, Check, Crown, Medal, Pencil, Shuffle, Trash2, Trophy, X } from 'lucide-react';
 import type { GameMode, HistoryEntry } from '../types/shilla';
 import { computeStandings, getTeamDisplayScores } from '../utils/gameRules';
 import { buildHistoryKingdomGroups, combinePartnerDeltas } from '../utils/statsAndRounds';
+import { playStepperTick } from '../utils/sfx';
+import { RollingNumber } from './AppleEffects';
 
 interface Scoreboard4Props {
   players: [string, string, string, string];
@@ -28,6 +30,53 @@ export function Scoreboard4({
   const maxAbs = Math.max(100, ...scores.map((s) => Math.abs(s)));
   const maxTeamAbs = Math.max(100, ...teamTotals.map((s) => Math.abs(s)));
 
+  // Track score deltas to show floating "+200 / -150" bubbles and subtle pulse halos
+  const prevScoresRef = useRef<number[]>([...scores]);
+  const prevTeamsRef = useRef<[number, number]>([teamTotals[0], teamTotals[1]]);
+  const [scoreBursts, setScoreBursts] = useState<Record<number, { delta: number; seq: number }>>({});
+  const [teamBursts, setTeamBursts] = useState<Record<number, { delta: number; seq: number }>>({});
+  const burstSeqRef = useRef(0);
+
+  useEffect(() => {
+    const prev = prevScoresRef.current;
+    const nextBursts: Record<number, { delta: number; seq: number }> = {};
+    let changed = false;
+    for (let i = 0; i < 4; i++) {
+      const diff = scores[i] - (prev[i] ?? 0);
+      if (diff !== 0) {
+        burstSeqRef.current += 1;
+        nextBursts[i] = { delta: diff, seq: burstSeqRef.current };
+        changed = true;
+      }
+    }
+    prevScoresRef.current = [...scores];
+    if (changed) {
+      setScoreBursts((curr) => ({ ...curr, ...nextBursts }));
+      const t = setTimeout(() => setScoreBursts({}), 1450);
+      return () => clearTimeout(t);
+    }
+  }, [scores[0], scores[1], scores[2], scores[3]]);
+
+  useEffect(() => {
+    const prev = prevTeamsRef.current;
+    const nextBursts: Record<number, { delta: number; seq: number }> = {};
+    let changed = false;
+    for (let i = 0; i < 2; i++) {
+      const diff = teamTotals[i] - (prev[i] ?? 0);
+      if (diff !== 0) {
+        burstSeqRef.current += 1;
+        nextBursts[i] = { delta: diff, seq: burstSeqRef.current };
+        changed = true;
+      }
+    }
+    prevTeamsRef.current = [teamTotals[0], teamTotals[1]];
+    if (changed) {
+      setTeamBursts((curr) => ({ ...curr, ...nextBursts }));
+      const t = setTimeout(() => setTeamBursts({}), 1450);
+      return () => clearTimeout(t);
+    }
+  }, [teamTotals[0], teamTotals[1]]);
+
   if (mode === 'teams') {
     const teamStandings = computeStandings(teamTotals);
     const teamRankMap = new Map(teamStandings.map((s) => [s.index, s.rank]));
@@ -42,11 +91,13 @@ export function Scoreboard4({
           const p1Idx = tIdx * 2 + 1;
           const hasOwner = highlightOwner === p0Idx || highlightOwner === p1Idx;
           const barPct = Math.min(100, Math.round((Math.abs(total) / maxTeamAbs) * 100));
+          const burst = teamBursts[tIdx];
+          const pulseClass = burst ? (burst.delta > 0 ? 'pulse-emerald' : 'pulse-rose') : '';
 
           return (
             <div
-              key={tIdx}
-              className={`lounge-card rounded-2xl p-4 space-y-3 transition-all ${
+              key={`${tIdx}-${burst?.seq || 0}`}
+              className={`relative lounge-card rounded-2xl p-4 space-y-3 transition-all ${pulseClass} ${
                 hasOwner
                   ? 'ring-1 ring-[var(--accent-gold)]'
                   : isLeader
@@ -54,6 +105,19 @@ export function Scoreboard4({
                     : ''
               }`}
             >
+              {burst && (
+                <span
+                  key={`tb-${burst.seq}`}
+                  dir="ltr"
+                  className={`pointer-events-none absolute top-2 left-3 z-20 px-2 py-0.5 rounded-full text-[11px] font-extrabold num shadow-lg animate-float-delta ${
+                    burst.delta > 0
+                      ? 'bg-emerald-500 text-emerald-950'
+                      : 'bg-rose-500 text-white'
+                  }`}
+                >
+                  {burst.delta > 0 ? `+${burst.delta}` : burst.delta}
+                </span>
+              )}
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
@@ -74,7 +138,7 @@ export function Scoreboard4({
                 </div>
 
                 <div
-                  className={`num text-3xl font-extrabold leading-none shrink-0 ${
+                  className={`text-3xl font-extrabold leading-none shrink-0 ${
                     total > 0
                       ? 'text-[var(--accent-emerald)]'
                       : total < 0
@@ -82,7 +146,7 @@ export function Scoreboard4({
                         : 'text-[var(--ink-primary)]'
                   }`}
                 >
-                  {total > 0 ? `+${total}` : total}
+                  <RollingNumber value={total} />
                 </div>
               </div>
 
@@ -133,16 +197,31 @@ export function Scoreboard4({
         const rank = rankMap.get(idx) ?? 4;
         const isOwner = highlightOwner === idx;
         const barPct = Math.min(100, Math.round((Math.abs(score) / maxAbs) * 100));
+        const burst = scoreBursts[idx];
+        const pulseClass = burst ? (burst.delta > 0 ? 'pulse-emerald' : 'pulse-rose') : '';
 
         return (
           <button
             key={idx}
             type="button"
             onClick={() => onAdjustPlayer?.(idx)}
-            className={`lounge-card rounded-2xl p-3.5 text-right transition-all cursor-pointer hover:border-[var(--border-strong)] ${
+            className={`relative lounge-card rounded-2xl p-3.5 text-right transition-all cursor-pointer hover:border-[var(--border-strong)] active:scale-[0.97] ${pulseClass} ${
               isOwner ? 'ring-1 ring-[var(--accent-gold)]' : ''
             }`}
           >
+            {burst && (
+              <span
+                key={`sb-${burst.seq}`}
+                dir="ltr"
+                className={`pointer-events-none absolute top-2 left-2.5 z-20 px-1.5 py-0.5 rounded-full text-[10px] font-extrabold num shadow-md animate-float-delta ${
+                  burst.delta > 0
+                    ? 'bg-emerald-500 text-emerald-950'
+                    : 'bg-rose-500 text-white'
+                }`}
+              >
+                {burst.delta > 0 ? `+${burst.delta}` : burst.delta}
+              </span>
+            )}
             <div className="flex items-center justify-between gap-1 mb-1">
               <span className="text-xs font-semibold truncate">{name}</span>
               {!allZero && rank === 1 && <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
@@ -151,7 +230,7 @@ export function Scoreboard4({
             </div>
 
             <div
-              className={`num text-2xl font-bold leading-none mt-1 ${
+              className={`text-2xl font-bold leading-none mt-1 ${
                 score > 0
                   ? 'text-[var(--accent-emerald)]'
                   : score < 0
@@ -159,7 +238,7 @@ export function Scoreboard4({
                     : 'text-[var(--ink-primary)]'
               }`}
             >
-              {score > 0 ? `+${score}` : score}
+              <RollingNumber value={score} />
             </div>
 
             {/* Minimal visual bar comparison */}
@@ -190,6 +269,9 @@ export function CountStepper({
   max = 13,
   onChange,
   onStep,
+  sharedSum,
+  sharedTotal,
+  sfxEnabled = true,
 }: {
   label: string;
   sublabel?: string;
@@ -197,9 +279,23 @@ export function CountStepper({
   max?: number;
   onChange?: (next: number) => void;
   onStep?: (delta: 1 | -1) => void;
+  sharedSum?: number;
+  sharedTotal?: number;
+  sfxEnabled?: boolean;
 }) {
   const atMin = value <= 0;
   const atMax = value >= max;
+
+  const handleDelta = (delta: 1 | -1) => {
+    if (sharedTotal !== undefined && sharedSum !== undefined) {
+      playStepperTick(Math.max(0, Math.min(sharedTotal, sharedSum + delta)), sharedTotal, sfxEnabled);
+    }
+    if (onStep) {
+      onStep(delta);
+    } else {
+      onChange?.(delta > 0 ? Math.min(max, value + 1) : Math.max(0, value - 1));
+    }
+  };
 
   return (
     <div className="lounge-subtle rounded-xl p-2.5 flex items-center justify-between gap-2 select-none">
@@ -211,8 +307,8 @@ export function CountStepper({
         <button
           type="button"
           disabled={atMin}
-          onClick={() => (onStep ? onStep(-1) : onChange?.(Math.max(0, value - 1)))}
-          className="w-9 h-9 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] font-bold text-base flex items-center justify-center hover:border-[var(--border-strong)] active:scale-95 transition touch-manipulation disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+          onClick={() => handleDelta(-1)}
+          className="w-9 h-9 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] font-bold text-base flex items-center justify-center hover:border-[var(--border-strong)] active:scale-90 transition touch-manipulation disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
           aria-label={`إنقاص ${label}`}
         >
           −
@@ -221,8 +317,8 @@ export function CountStepper({
         <button
           type="button"
           disabled={atMax}
-          onClick={() => (onStep ? onStep(1) : onChange?.(Math.min(max, value + 1)))}
-          className="w-9 h-9 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] font-bold text-base flex items-center justify-center hover:border-[var(--border-strong)] active:scale-95 transition touch-manipulation disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+          onClick={() => handleDelta(1)}
+          className="w-9 h-9 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] font-bold text-base flex items-center justify-center hover:border-[var(--border-strong)] active:scale-90 transition touch-manipulation disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
           aria-label={`زيادة ${label}`}
         >
           +

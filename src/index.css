@@ -665,11 +665,133 @@ html.dark .music-liquid-glass {
   animation: revealPanel 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes dynamicIslandIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -22px, 0) scaleX(0.56) scaleY(0.72);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(-50%, 3px, 0) scaleX(1.03) scaleY(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scaleX(1) scaleY(1);
+  }
+}
+
+.animate-dynamic-island {
+  animation: dynamicIslandIn 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes floatDeltaPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.82);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.06);
+  }
+  75% {
+    opacity: 0.96;
+    transform: translate3d(0, -10px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(0.92);
+  }
+}
+
+.animate-float-delta {
+  animation: floatDeltaPop 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes confettiFall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -16vh, 0) rotate(0deg) scale(0.9);
+  }
+  12% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--cf-x, 28px), 96vh, 0) rotate(var(--cf-r, 540deg)) scale(0.75);
+  }
+}
+
+.animate-confetti {
+  animation: confettiFall var(--cf-dur, 2.8s) cubic-bezier(0.18, 0.65, 0.32, 1) var(--cf-delay, 0s) both;
+}
+
+@keyframes impactShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  18% { transform: translate3d(-6px, 0, 0) rotate(-0.6deg); }
+  38% { transform: translate3d(6px, 0, 0) rotate(0.6deg); }
+  58% { transform: translate3d(-4px, 0, 0); }
+  78% { transform: translate3d(3px, 0, 0); }
+}
+
+.animate-impact-shake {
+  animation: impactShake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes goldShimmerSweep {
+  0% { transform: translateX(130%) skewX(-18deg); }
+  100% { transform: translateX(-160%) skewX(-18deg); }
+}
+
+.gold-shimmer-card {
+  position: relative;
+  overflow: hidden;
+}
+.gold-shimmer-card::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 44%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 232, 168, 0.18) 50%,
+    transparent 100%
+  );
+  animation: goldShimmerSweep 4.2s ease-in-out infinite;
+}
+
+@keyframes scorePulseEmerald {
+  0% { box-shadow: 0 0 0 0 rgba(30, 168, 120, 0.55); }
+  100% { box-shadow: 0 0 0 12px rgba(30, 168, 120, 0); }
+}
+@keyframes scorePulseRose {
+  0% { box-shadow: 0 0 0 0 rgba(217, 70, 100, 0.55); }
+  100% { box-shadow: 0 0 0 12px rgba(217, 70, 100, 0); }
+}
+
+.pulse-emerald {
+  animation: scorePulseEmerald 780ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pulse-rose {
+  animation: scorePulseRose 780ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-enter,
   .animate-stagger,
   .animate-chip-pop,
   .animate-reveal-panel,
+  .animate-dynamic-island,
+  .animate-float-delta,
+  .animate-confetti,
+  .animate-impact-shake,
+  .gold-shimmer-card::after,
+  .pulse-emerald,
+  .pulse-rose,
   .aurora-orb-a,
   .aurora-orb-b,
   .aurora-orb-c,

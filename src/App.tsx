@@ -52,11 +52,13 @@ import {
   type AccountsStore,
 } from './utils/accounts';
 import { computeStandings, getTeamDisplayScores } from './utils/gameRules';
+import { computeSessionAwards } from './utils/statsAndRounds';
 import { generateResultsCardDataUrl } from './utils/canvasExport';
 import { loadAppState, saveAppState } from './utils/storage';
 import { getSessionClientId, openRoomWebSocket, pushEncryptedRoom } from './utils/sync';
-import { playSfx } from './utils/sfx';
+import { playGlobalTap, playSfx } from './utils/sfx';
 import { OfflineIndicator } from './components/PWAControls';
+import { DynamicIslandToast } from './components/AppleEffects';
 
 interface ToastState {
   msg: string;
@@ -114,6 +116,26 @@ export default function App() {
       setAuthReady(true);
     });
     return unsub;
+  }, []);
+
+  // Global Apple-style glassy tap sound on every interactive button across the app
+  const sfxEnabledRef = useRef(state.sfxEnabled);
+  useEffect(() => {
+    sfxEnabledRef.current = state.sfxEnabled;
+  }, [state.sfxEnabled]);
+
+  useEffect(() => {
+    const onGlobalClick = (ev: MouseEvent) => {
+      if (!sfxEnabledRef.current) return;
+      const target = ev.target as HTMLElement | null;
+      const interactive = target?.closest('button, [role="button"], [role="radio"], a[href]') as HTMLElement | null;
+      if (!interactive) return;
+      if ((interactive as HTMLButtonElement).disabled || interactive.getAttribute('aria-disabled') === 'true') return;
+      if (interactive.dataset.sfx === 'off') return;
+      playGlobalTap(true);
+    };
+    document.addEventListener('click', onGlobalClick, false);
+    return () => document.removeEventListener('click', onGlobalClick, false);
   }, []);
 
   // Read ?join=SHL-XXXX share link once on boot
@@ -552,9 +574,23 @@ export default function App() {
             ? 'طرنيب سوري 41'
             : 'طرنيب عادي';
 
+    const rawHistory =
+      game === 'trix' ? tbl.trix.history : game === 'complex' ? tbl.complex.history : [];
+    const rawScores =
+      game === 'trix' ? tbl.trix.scores : game === 'complex' ? tbl.complex.scores : [];
+    const sessionAwards =
+      rawHistory.length >= 2 ? computeSessionAwards(rawHistory, tbl.players, rawScores) : [];
+    const awardsText =
+      sessionAwards.length > 0
+        ? ` · ${sessionAwards
+            .slice(0, 2)
+            .map((a) => `${a.title}: ${a.playerName}`)
+            .join(' | ')}`
+        : '';
+
     const dataUrl = await generateResultsCardDataUrl({
       title: `نتائج ${gameLabel}`,
-      subtitle: `${state.sync.squadName || 'شلة السهرة'} · ${state.activeTable === 'table1' ? 'الطاولة 1' : 'الطاولة 2'}`,
+      subtitle: `${state.sync.squadName || 'شلة السهرة'} · ${state.activeTable === 'table1' ? 'الطاولة 1' : 'الطاولة 2'}${awardsText}`,
       badgeText: new Date().toLocaleDateString('ar-EG'),
       rows: standings.map((s) => ({
         label: `#${s.rank} ${names[s.index]}`,
@@ -1152,21 +1188,8 @@ export default function App() {
 
       <OfflineIndicator />
 
-      {/* Toast Notification */}
-      {toast && (
-        <div
-          role="status"
-          className={`fixed bottom-[70px] lg:bottom-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl text-xs font-bold shadow-xl border backdrop-blur-md animate-enter max-w-[92vw] text-center pointer-events-none ${
-            toast.tone === 'ok'
-              ? 'bg-emerald-950/92 text-emerald-200 border-emerald-500/40'
-              : toast.tone === 'err'
-                ? 'bg-rose-950/92 text-rose-200 border-rose-500/40'
-                : 'bg-slate-900/92 text-slate-100 border-white/15'
-          }`}
-        >
-          {toast.msg}
-        </div>
-      )}
+      {/* Apple-style Dynamic Island Toast Notification */}
+      {toast && <DynamicIslandToast msg={toast.msg} tone={toast.tone} />}
     </>
   );
 }

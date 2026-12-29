@@ -24,8 +24,16 @@ import {
   setClampedSharedCount,
   TRIX_CONTRACTS,
 } from '../utils/gameRules';
-import { deleteHistoryEntry, editHistoryEntry, getDealerIndex } from '../utils/statsAndRounds';
+import {
+  computeKingdomSummary,
+  computeSessionAwards,
+  deleteHistoryEntry,
+  editHistoryEntry,
+  getDealerIndex,
+  type KingdomSummary,
+} from '../utils/statsAndRounds';
 import { playSfx } from '../utils/sfx';
+import { GoldConfettiBurst, KingdomSummaryBanner } from './AppleEffects';
 import { CountStepper, DealerBadge, PlayerChipPicker, RoundHistoryList, Scoreboard4 } from './ScoreWidgets';
 
 const CONTRACT_LABELS: Record<TrixContract, string> = {
@@ -94,6 +102,9 @@ export function TrixView({
   const [showBreakBox, setShowBreakBox] = useState(false);
   const [breakPlayer, setBreakPlayer] = useState(0);
   const [breakKingdom, setBreakKingdom] = useState(0);
+  const [kingdomSummary, setKingdomSummary] = useState<KingdomSummary | null>(null);
+  const [confettiKey, setConfettiKey] = useState(0);
+  const [shakeSeq, setShakeSeq] = useState(0);
 
   const currentOwnerIdx = state.kingdomOrder[state.currentKingdomIdx] ?? 0;
   const locked = state.lockedContracts[state.currentKingdomIdx] || [];
@@ -130,17 +141,6 @@ export function TrixView({
       ...state.lockedContracts,
       [state.currentKingdomIdx]: [...locked, contract],
     };
-    let nextKingdomIdx = state.currentKingdomIdx;
-    let finished = false;
-    if (nextLocked[state.currentKingdomIdx].length >= 5) {
-      if (state.currentKingdomIdx < 3) {
-        nextKingdomIdx += 1;
-        onToast(`اكتملت مملكة ${players[currentOwnerIdx]} — انتقلنا إلى ${players[state.kingdomOrder[nextKingdomIdx]]}`, 'info');
-      } else {
-        finished = true;
-        onToast('انتهت الممالك الأربع! يمكنك الأرشفة أو مشاركة النتيجة.', 'ok');
-      }
-    }
     const entry: HistoryEntry = {
       id: `tx_${Date.now()}`,
       timestamp: Date.now(),
@@ -153,12 +153,38 @@ export function TrixView({
       note,
     };
 
+    const nextHistory = [...state.history, entry];
+    let nextKingdomIdx = state.currentKingdomIdx;
+    let finished = false;
+    if (nextLocked[state.currentKingdomIdx].length >= 5) {
+      if (state.currentKingdomIdx < 3) {
+        nextKingdomIdx += 1;
+        const summary = computeKingdomSummary(
+          nextHistory,
+          currentOwnerIdx,
+          state.currentKingdomIdx,
+          players,
+          state.mode,
+          teams,
+          state.kingdomOrder[nextKingdomIdx],
+        );
+        if (summary) setKingdomSummary(summary);
+        playSfx('card', sfxEnabled);
+        onToast(`اكتملت مملكة ${players[currentOwnerIdx]} — انتقلنا إلى ${players[state.kingdomOrder[nextKingdomIdx]]}`, 'info');
+      } else {
+        finished = true;
+        setKingdomSummary(null);
+        setConfettiKey((k) => k + 1);
+        onToast('انتهت الممالك الأربع! يمكنك الأرشفة أو مشاركة النتيجة.', 'ok');
+      }
+    }
+
     onUpdate({
       ...state,
       scores: nextScores,
       lockedContracts: nextLocked,
       currentKingdomIdx: nextKingdomIdx,
-      history: [...state.history, entry],
+      history: nextHistory,
       finished,
     });
 
@@ -646,12 +672,22 @@ export function TrixView({
 
             <button
               type="button"
-              onClick={() => setSheikhDoubled((v) => !v)}
+              onClick={() => {
+                setSheikhDoubled((v) => {
+                  const next = !v;
+                  if (next) {
+                    playSfx('double', sfxEnabled);
+                    setShakeSeq((s) => s + 1);
+                  }
+                  return next;
+                });
+              }}
               className={`w-full rounded-xl px-3.5 py-3 border flex items-center justify-between transition-all duration-200 active:scale-[0.98] cursor-pointer ${
                 sheikhDoubled
-                  ? 'bg-gradient-to-l from-[#4d350a]/85 to-[#1b2214]/90 border-[#f2c863]/75 text-[#fde8aa] shadow-[0_6px_18px_-8px_rgba(232,184,75,0.5)]'
+                  ? 'bg-gradient-to-l from-[#4d350a]/85 to-[#1b2214]/90 border-[#f2c863]/75 text-[#fde8aa] shadow-[0_6px_18px_-8px_rgba(232,184,75,0.5)] animate-impact-shake'
                   : 'lounge-subtle border-[var(--border-hairline)] text-[var(--ink-primary)] hover:border-[var(--border-strong)]'
               }`}
+              key={`sd-${shakeSeq > 0 && sheikhDoubled ? shakeSeq : 'off'}`}
             >
               <span className="text-sm font-bold">الشيخ مدبّل؟</span>
               <span
@@ -713,8 +749,10 @@ export function TrixView({
                     type="button"
                     onClick={() => {
                       const next = [...banatEntries];
-                      next[idx] = { ...next[idx], doubled: !next[idx].doubled };
+                      const nextDoubled = !next[idx].doubled;
+                      next[idx] = { ...next[idx], doubled: nextDoubled };
                       setBanatEntries(next);
+                      if (nextDoubled) playSfx('double', sfxEnabled);
                     }}
                     className={`h-8 px-3 rounded-lg border text-xs font-extrabold transition-all duration-200 active:scale-95 cursor-pointer ${
                       entry.doubled
@@ -794,6 +832,9 @@ export function TrixView({
                   sublabel={`-${dinariCounts[idx] * 10}`}
                   value={dinariCounts[idx]}
                   max={dinariCounts[idx] + Math.max(0, 13 - dinariSum)}
+                  sharedSum={dinariSum}
+                  sharedTotal={13}
+                  sfxEnabled={sfxEnabled}
                   onStep={(delta) => {
                     setDinariCounts((prev) => setClampedSharedCount(prev, idx, prev[idx] + delta, 13));
                   }}
@@ -836,6 +877,9 @@ export function TrixView({
                   sublabel={`-${latooshCounts[idx] * 15}`}
                   value={latooshCounts[idx]}
                   max={latooshCounts[idx] + Math.max(0, 13 - latooshSum)}
+                  sharedSum={latooshSum}
+                  sharedTotal={13}
+                  sfxEnabled={sfxEnabled}
                   onStep={(delta) => {
                     setLatooshCounts((prev) => setClampedSharedCount(prev, idx, prev[idx] + delta, 13));
                   }}
@@ -908,20 +952,38 @@ export function TrixView({
         )}
       </div>
 
+      <GoldConfettiBurst burstKey={confettiKey} />
+
+      <KingdomSummaryBanner summary={kingdomSummary} onClose={() => setKingdomSummary(null)} />
+
       {state.finished && (
-        <div className="rounded-2xl p-4 bg-[var(--accent-gold-soft)] border border-[var(--accent-gold)]/40 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Crown className="w-5 h-5 text-[var(--accent-gold)]" />
-            <div className="font-display font-bold text-sm">انتهت الممالك الأربع — شارك بطاقة التتويج!</div>
+        <div className="rounded-2xl p-4 bg-[var(--accent-gold-soft)] border border-[var(--accent-gold)]/45 space-y-3 gold-shimmer-card animate-reveal-panel">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Crown className="w-5 h-5 text-[var(--accent-gold)] shrink-0" />
+              <div className="font-display font-bold text-sm">انتهت الممالك الأربع — شارك بطاقة التتويج!</div>
+            </div>
+            <button
+              type="button"
+              onClick={onShare}
+              className="h-9 px-4 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>بطاقة التتويج للواتساب</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onShare}
-            className="h-9 px-4 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-          >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>بطاقة التتويج للواتساب</span>
-          </button>
+          <div className="flex flex-wrap gap-1.5">
+            {computeSessionAwards(state.history, players, state.scores).map((award) => (
+              <span
+                key={award.id}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--bg-surface)]/85 border border-[var(--border-hairline)] text-[11px] font-bold"
+              >
+                <span className="text-[var(--accent-gold)]">{award.title}:</span>
+                <span>{award.playerName}</span>
+                <span dir="ltr" className="num opacity-75 text-[10px]">({award.detail})</span>
+              </span>
+            ))}
+          </div>
         </div>
       )}
 

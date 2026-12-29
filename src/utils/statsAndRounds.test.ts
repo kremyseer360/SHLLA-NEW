@@ -4,7 +4,9 @@ import type { ArchiveRecord, HistoryEntry } from '../types/shilla';
 import {
   buildHistoryKingdomGroups,
   combinePartnerDeltas,
+  computeKingdomSummary,
   computeSeasonStats,
+  computeSessionAwards,
   deleteHistoryEntry,
   editHistoryEntry,
   evaluateClassicWinner,
@@ -141,4 +143,27 @@ test('buildHistoryKingdomGroups creates clean transition dividers and ignores mi
   assert.equal(groups[1].roundCount, 2);
   assert.deepEqual(buildHistoryKingdomGroups([], players), []);
 });
+
+test('computeKingdomSummary and computeSessionAwards compute accurate stars and titles', () => {
+  const players = ['أحمد', 'خالد', 'عمر', 'يوسف'];
+  const hist: HistoryEntry[] = [
+    { id: 'c1', timestamp: 1, label: 'شيخ الكبة', contract: 'sheikh', kingdomIndex: 0, kingdomOwner: 0, deltas: [-150, 75, 0, 0], snapshot: null },
+    { id: 'c2', timestamp: 2, label: 'التركس', contract: 'trix', kingdomIndex: 0, kingdomOwner: 0, deltas: [50, 200, 150, 100], snapshot: null },
+  ];
+  const sum = computeKingdomSummary(hist, 0, 0, players, 'individual', undefined, 1);
+  assert.ok(sum);
+  assert.equal(sum.ownerName, 'أحمد');
+  assert.equal(sum.nextOwnerName, 'خالد');
+  assert.equal(sum.starName, 'خالد');
+  assert.equal(sum.starDelta, 275);
+  assert.equal(sum.heaviestName, 'أحمد');
+  assert.equal(sum.heaviestDelta, -100);
+
+  const awards = computeSessionAwards(hist, players, [-100, 275, 150, 100]);
+  assert.equal(awards.find((a) => a.id === 'champion')?.playerName, 'خالد');
+  assert.equal(awards.find((a) => a.id === 'trix_king')?.playerName, 'خالد');
+  assert.equal(awards.find((a) => a.id === 'heaviest_round')?.playerName, 'أحمد');
+  assert.equal(computeKingdomSummary([], 0, 0, players), null);
+});
+
 

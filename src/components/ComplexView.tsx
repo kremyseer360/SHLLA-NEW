@@ -7,8 +7,16 @@ import {
   getDefaultKingdomOrder,
   setClampedSharedCount,
 } from '../utils/gameRules';
-import { deleteHistoryEntry, editHistoryEntry, getDealerIndex } from '../utils/statsAndRounds';
+import {
+  computeKingdomSummary,
+  computeSessionAwards,
+  deleteHistoryEntry,
+  editHistoryEntry,
+  getDealerIndex,
+  type KingdomSummary,
+} from '../utils/statsAndRounds';
 import { playSfx } from '../utils/sfx';
+import { GoldConfettiBurst, KingdomSummaryBanner } from './AppleEffects';
 import { CountStepper, DealerBadge, PlayerChipPicker, RoundHistoryList, Scoreboard4 } from './ScoreWidgets';
 
 interface ComplexViewProps {
@@ -48,6 +56,8 @@ export function ComplexView({
   const [dinariCounts, setDinariCounts] = useState<[number, number, number, number]>([0, 0, 0, 0]);
   const [latooshCounts, setLatooshCounts] = useState<[number, number, number, number]>([0, 0, 0, 0]);
   const [trixOrder, setTrixOrder] = useState<number[]>([]);
+  const [kingdomSummary, setKingdomSummary] = useState<KingdomSummary | null>(null);
+  const [confettiKey, setConfettiKey] = useState(0);
 
   const currentOwnerIdx = state.kingdomOrder[state.currentKingdomIdx] ?? 0;
   const locked = state.lockedContracts[state.currentKingdomIdx] || [];
@@ -69,13 +79,38 @@ export function ComplexView({
       ...state.lockedContracts,
       [state.currentKingdomIdx]: [...locked, contract],
     };
+    const nextHistory = [
+      ...state.history,
+      {
+        id: `cx_${Date.now()}`,
+        timestamp: Date.now(),
+        label,
+        kingdomOwner: currentOwnerIdx,
+        kingdomIndex: state.currentKingdomIdx,
+        contract,
+        deltas,
+        snapshot,
+      },
+    ];
     let nextIdx = state.currentKingdomIdx;
     let finished = false;
     if (nextLocked[state.currentKingdomIdx].length >= 2) {
       if (state.currentKingdomIdx < 3) {
         nextIdx += 1;
+        const summary = computeKingdomSummary(
+          nextHistory,
+          currentOwnerIdx,
+          state.currentKingdomIdx,
+          players,
+          state.mode,
+          teams,
+          state.kingdomOrder[nextIdx],
+        );
+        if (summary) setKingdomSummary(summary);
       } else {
         finished = true;
+        setKingdomSummary(null);
+        setConfettiKey((k) => k + 1);
       }
     }
     onUpdate({
@@ -84,19 +119,7 @@ export function ComplexView({
       lockedContracts: nextLocked,
       currentKingdomIdx: nextIdx,
       finished,
-      history: [
-        ...state.history,
-        {
-          id: `cx_${Date.now()}`,
-          timestamp: Date.now(),
-          label,
-          kingdomOwner: currentOwnerIdx,
-          kingdomIndex: state.currentKingdomIdx,
-          contract,
-          deltas,
-          snapshot,
-        },
-      ],
+      history: nextHistory,
     });
     const nextOpen: ComplexContract = (nextLocked[nextIdx] || []).includes('complexAll')
       ? 'trix'
@@ -326,7 +349,13 @@ export function ComplexView({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setSheikhDoubled((v) => !v)}
+                    onClick={() =>
+                      setSheikhDoubled((v) => {
+                        const next = !v;
+                        if (next) playSfx('double', sfxEnabled);
+                        return next;
+                      })
+                    }
                     className={`h-8 px-3 rounded-lg border text-xs font-extrabold transition-all duration-200 active:scale-95 cursor-pointer ${
                       sheikhDoubled
                         ? 'bg-[#e8b84b] border-[#f6d97e] text-[#1c1303] shadow-[0_4px_14px_-4px_rgba(232,184,75,0.6)] animate-chip-pop'
@@ -402,6 +431,9 @@ export function ComplexView({
                     sublabel={`-${banatCounts[i] * 25}`}
                     value={banatCounts[i]}
                     max={banatCounts[i] + Math.max(0, 4 - banatSum)}
+                    sharedSum={banatSum}
+                    sharedTotal={4}
+                    sfxEnabled={sfxEnabled}
                     onStep={(delta) => {
                       setBanatCounts((prev) => setClampedSharedCount(prev, i, prev[i] + delta, 4));
                     }}
@@ -436,6 +468,9 @@ export function ComplexView({
                     sublabel={`-${dinariCounts[i] * 10}`}
                     value={dinariCounts[i]}
                     max={dinariCounts[i] + Math.max(0, 13 - dinariSum)}
+                    sharedSum={dinariSum}
+                    sharedTotal={13}
+                    sfxEnabled={sfxEnabled}
                     onStep={(delta) => {
                       setDinariCounts((prev) => setClampedSharedCount(prev, i, prev[i] + delta, 13));
                     }}
@@ -470,6 +505,9 @@ export function ComplexView({
                     sublabel={`-${latooshCounts[i] * 15}`}
                     value={latooshCounts[i]}
                     max={latooshCounts[i] + Math.max(0, 13 - latooshSum)}
+                    sharedSum={latooshSum}
+                    sharedTotal={13}
+                    sfxEnabled={sfxEnabled}
                     onStep={(delta) => {
                       setLatooshCounts((prev) => setClampedSharedCount(prev, i, prev[i] + delta, 13));
                     }}
@@ -556,20 +594,38 @@ export function ComplexView({
         )}
       </div>
 
+      <GoldConfettiBurst burstKey={confettiKey} />
+
+      <KingdomSummaryBanner summary={kingdomSummary} onClose={() => setKingdomSummary(null)} />
+
       {state.finished && (
-        <div className="rounded-2xl p-4 bg-[var(--accent-gold-soft)] border border-[var(--accent-gold)]/40 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Crown className="w-5 h-5 text-[var(--accent-gold)]" />
-            <div className="font-display font-bold text-sm">انتهت جلسة الكمبلكس — شارك بطاقة التتويج!</div>
+        <div className="rounded-2xl p-4 bg-[var(--accent-gold-soft)] border border-[var(--accent-gold)]/45 space-y-3 gold-shimmer-card animate-reveal-panel">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Crown className="w-5 h-5 text-[var(--accent-gold)] shrink-0" />
+              <div className="font-display font-bold text-sm">انتهت جلسة الكمبلكس — شارك بطاقة التتويج!</div>
+            </div>
+            <button
+              type="button"
+              onClick={onShare}
+              className="h-9 px-4 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>بطاقة التتويج للواتساب</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onShare}
-            className="h-9 px-4 rounded-xl bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-          >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>بطاقة التتويج للواتساب</span>
-          </button>
+          <div className="flex flex-wrap gap-1.5">
+            {computeSessionAwards(state.history, players, state.scores).map((award) => (
+              <span
+                key={award.id}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--bg-surface)]/85 border border-[var(--border-hairline)] text-[11px] font-bold"
+              >
+                <span className="text-[var(--accent-gold)]">{award.title}:</span>
+                <span>{award.playerName}</span>
+                <span dir="ltr" className="num opacity-75 text-[10px]">({award.detail})</span>
+              </span>
+            ))}
+          </div>
         </div>
       )}
 

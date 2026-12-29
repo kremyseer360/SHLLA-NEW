@@ -418,8 +418,8 @@ export function AppShell({
               <span
                 className={`w-11 h-8 rounded-2xl flex items-center justify-center transition-all duration-200 ${
                   active
-                    ? 'bg-gradient-to-b from-[#691832]/90 via-[#3b0c1c]/90 to-[#0e3f2f]/80 border border-[#e8b84b]/55 shadow-[0_1px_0_rgba(253,230,155,0.45)_inset,0_6px_16px_-6px_rgba(232,184,75,0.48)] -translate-y-[1px] scale-105'
-                    : 'opacity-85'
+                    ? 'bg-gradient-to-b from-[#691832]/90 via-[#3b0c1c]/90 to-[#0e3f2f]/80 border border-[#e8b84b]/55 shadow-[0_1px_0_rgba(253,230,155,0.45)_inset,0_6px_16px_-6px_rgba(232,184,75,0.48)] -translate-y-[1px] scale-105 animate-chip-pop'
+                    : 'opacity-85 active:scale-90'
                 }`}
               >
                 {tab.renderIcon(active)}
