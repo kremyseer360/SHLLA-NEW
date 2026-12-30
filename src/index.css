@@ -186,9 +186,10 @@ html:not(.dark)[data-palette="sapphire"] {
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    overflow-x: hidden;
-    overscroll-behavior-y: contain;
-    -webkit-overflow-scrolling: touch;
+  }
+
+  body {
+    overflow-x: clip;
   }
 
   h1,
