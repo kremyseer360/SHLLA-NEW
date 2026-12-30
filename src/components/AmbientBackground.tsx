@@ -10,6 +10,7 @@ interface RisingSuitItem {
   colorLight: string;
   duration: string;
   delay: string;
+  desktopOnly?: boolean;
 }
 
 interface FloatingGlassCard {
@@ -22,6 +23,7 @@ interface FloatingGlassCard {
   duration: string;
   delay: string;
   blurClass: string;
+  desktopOnly?: boolean;
 }
 
 interface GoldSpark {
@@ -30,39 +32,34 @@ interface GoldSpark {
   size: string;
   duration: string;
   delay: string;
+  desktopOnly?: boolean;
 }
 
 const RISING_SUITS: RisingSuitItem[] = [
-  { id: 1, Icon: Heart, left: '5%', size: 'w-6 h-6 sm:w-8 sm:h-8', colorDark: '#a62646', colorLight: '#8c1b37', duration: '21s', delay: '-2s' },
-  { id: 2, Icon: Crown, left: '15%', size: 'w-6 h-6 sm:w-7 sm:h-7', colorDark: '#dfb14c', colorLight: '#b07b12', duration: '26s', delay: '-7s' },
-  { id: 3, Icon: Spade, left: '27%', size: 'w-7 h-7 sm:w-9 sm:h-9', colorDark: '#178762', colorLight: '#0c5e42', duration: '23s', delay: '-11s' },
-  { id: 4, Icon: Diamond, left: '41%', size: 'w-6 h-6 sm:w-8 sm:h-8', colorDark: '#9e2240', colorLight: '#851833', duration: '24s', delay: '-4s' },
-  { id: 5, Icon: Club, left: '55%', size: 'w-7 h-7 sm:w-9 sm:h-9', colorDark: '#147a57', colorLight: '#0b543b', duration: '22s', delay: '-9s' },
-  { id: 6, Icon: Heart, left: '68%', size: 'w-6 h-6 sm:w-8 sm:h-8', colorDark: '#b82d4d', colorLight: '#941e3a', duration: '27s', delay: '-14s' },
-  { id: 7, Icon: Spade, left: '79%', size: 'w-6 h-6 sm:w-8 sm:h-8', colorDark: '#1a966c', colorLight: '#0e694a', duration: '25s', delay: '-17s' },
-  { id: 8, Icon: Diamond, left: '90%', size: 'w-6 h-6 sm:w-7 sm:h-7', colorDark: '#dfb14c', colorLight: '#b07b12', duration: '20s', delay: '-6s' },
-  { id: 9, Icon: Club, left: '34%', size: 'w-5 h-5 sm:w-6 sm:h-6', colorDark: '#0f6a4b', colorLight: '#0a4d36', duration: '29s', delay: '-19s' },
-  { id: 10, Icon: Crown, left: '84%', size: 'w-5 h-5 sm:w-6 sm:h-6', colorDark: '#e8b84b', colorLight: '#a9740c', duration: '28s', delay: '-13s' },
+  { id: 1, Icon: Heart, left: '6%', size: 'w-6 h-6 sm:w-8 sm:h-8', colorDark: '#a62646', colorLight: '#8c1b37', duration: '24s', delay: '-2s' },
+  { id: 2, Icon: Crown, left: '19%', size: 'w-6 h-6 sm:w-7 sm:h-7', colorDark: '#dfb14c', colorLight: '#b07b12', duration: '28s', delay: '-7s', desktopOnly: true },
+  { id: 3, Icon: Spade, left: '29%', size: 'w-7 h-7 sm:w-9 sm:h-9', colorDark: '#178762', colorLight: '#0c5e42', duration: '26s', delay: '-11s' },
+  { id: 4, Icon: Diamond, left: '44%', size: 'w-6 h-6 sm:w-8 sm:h-8', colorDark: '#9e2240', colorLight: '#851833', duration: '27s', delay: '-4s', desktopOnly: true },
+  { id: 5, Icon: Club, left: '56%', size: 'w-7 h-7 sm:w-9 sm:h-9', colorDark: '#147a57', colorLight: '#0b543b', duration: '25s', delay: '-9s' },
+  { id: 6, Icon: Heart, left: '70%', size: 'w-6 h-6 sm:w-8 sm:h-8', colorDark: '#b82d4d', colorLight: '#941e3a', duration: '29s', delay: '-14s', desktopOnly: true },
+  { id: 7, Icon: Spade, left: '80%', size: 'w-6 h-6 sm:w-8 sm:h-8', colorDark: '#1a966c', colorLight: '#0e694a', duration: '27s', delay: '-17s' },
+  { id: 8, Icon: Diamond, left: '91%', size: 'w-6 h-6 sm:w-7 sm:h-7', colorDark: '#dfb14c', colorLight: '#b07b12', duration: '23s', delay: '-6s', desktopOnly: true },
 ];
 
 const FLOATING_CARDS: FloatingGlassCard[] = [
-  { id: 1, rank: 'A', Suit: Spade, left: '7%', size: 'w-14 h-20 sm:w-20 sm:h-28', tone: 'emerald', duration: '34s', delay: '-6s', blurClass: '' },
-  { id: 2, rank: 'A', Suit: Heart, left: '84%', size: 'w-16 h-22 sm:w-22 sm:h-30', tone: 'burgundy', duration: '38s', delay: '-16s', blurClass: '' },
-  { id: 3, rank: 'K', Suit: Diamond, left: '22%', size: 'w-12 h-17 sm:w-16 sm:h-23', tone: 'burgundy', duration: '42s', delay: '-26s', blurClass: 'opacity-80' },
-  { id: 4, rank: 'Q', Suit: Club, left: '66%', size: 'w-13 h-18 sm:w-17 sm:h-24', tone: 'emerald', duration: '40s', delay: '-21s', blurClass: 'opacity-80' },
+  { id: 1, rank: 'A', Suit: Spade, left: '7%', size: 'w-14 h-20 sm:w-20 sm:h-28', tone: 'emerald', duration: '36s', delay: '-6s', blurClass: '' },
+  { id: 2, rank: 'A', Suit: Heart, left: '82%', size: 'w-15 h-21 sm:w-22 sm:h-30', tone: 'burgundy', duration: '40s', delay: '-16s', blurClass: '' },
+  { id: 3, rank: 'K', Suit: Diamond, left: '24%', size: 'w-12 h-17 sm:w-16 sm:h-23', tone: 'burgundy', duration: '44s', delay: '-26s', blurClass: 'opacity-80', desktopOnly: true },
+  { id: 4, rank: 'Q', Suit: Club, left: '66%', size: 'w-13 h-18 sm:w-17 sm:h-24', tone: 'emerald', duration: '42s', delay: '-21s', blurClass: 'opacity-80', desktopOnly: true },
   { id: 5, rank: 'J', Suit: Heart, left: '47%', size: 'w-11 h-16 sm:w-15 sm:h-21', tone: 'gold', duration: '46s', delay: '-3s', blurClass: 'opacity-70' },
-  { id: 6, rank: '10', Suit: Spade, left: '92%', size: 'w-11 h-16 sm:w-14 sm:h-20', tone: 'emerald', duration: '44s', delay: '-31s', blurClass: 'opacity-75' },
 ];
 
 const GOLD_SPARKS: GoldSpark[] = [
-  { id: 1, left: '10%', size: 'w-1 h-1', duration: '14s', delay: '-1s' },
-  { id: 2, left: '22%', size: 'w-1.5 h-1.5', duration: '18s', delay: '-8s' },
-  { id: 3, left: '36%', size: 'w-1 h-1', duration: '16s', delay: '-4s' },
-  { id: 4, left: '49%', size: 'w-1 h-1', duration: '20s', delay: '-12s' },
-  { id: 5, left: '62%', size: 'w-1.5 h-1.5', duration: '15s', delay: '-6s' },
-  { id: 6, left: '74%', size: 'w-1 h-1', duration: '19s', delay: '-10s' },
-  { id: 7, left: '86%', size: 'w-1 h-1', duration: '17s', delay: '-3s' },
-  { id: 8, left: '94%', size: 'w-1.5 h-1.5', duration: '21s', delay: '-14s' },
+  { id: 1, left: '12%', size: 'w-1 h-1', duration: '18s', delay: '-1s' },
+  { id: 2, left: '34%', size: 'w-1.5 h-1.5', duration: '22s', delay: '-8s' },
+  { id: 3, left: '58%', size: 'w-1 h-1', duration: '20s', delay: '-4s', desktopOnly: true },
+  { id: 4, left: '74%', size: 'w-1 h-1', duration: '23s', delay: '-10s' },
+  { id: 5, left: '89%', size: 'w-1.5 h-1.5', duration: '24s', delay: '-14s', desktopOnly: true },
 ];
 
 const CARD_TONE_CLASS: Record<FloatingGlassCard['tone'], { card: string; ink: string }> = {
@@ -81,37 +78,37 @@ const CARD_TONE_CLASS: Record<FloatingGlassCard['tone'], { card: string; ink: st
 };
 
 /**
- * Luxury VIP playing-card lounge animated background:
- * - Deep emerald baize & royal burgundy velvet ambient pools
- * - Fine card-table diamond lattice fading into AMOLED obsidian
- * - Translucent 3D-drifting playing cards (A♠, A♥, K♦, Q♣, J♥, 10♠)
- * - Rising classic card suits & gentle antique-gold dust motes
+ * 60fps Mobile-Safe Luxury VIP Playing-Card Background:
+ * - Zero heavy `filter: blur(120px)` layers (uses pure radial-gradients instead!)
+ * - Zero nested `backdrop-filter` on moving cards (prevents iOS/Android GPU thrashing)
+ * - Strict layout/paint containment so scrolling never stalls
  */
 export function AmbientBackground() {
   return (
     <div
       aria-hidden="true"
       className="fixed inset-0 z-0 overflow-hidden pointer-events-none select-none"
+      style={{ contain: 'strict', transform: 'translateZ(0)' }}
     >
-      {/* Drifting Velvet Ambient Light Wells (Deep Green + Burgundy + Gold) */}
+      {/* Pure radial-gradient velvet ambient pools (visually rich, near-zero GPU cost) */}
       <div
-        className="aurora-orb-a absolute -top-36 -right-28 w-[54vw] h-[54vw] max-w-[780px] max-h-[780px] rounded-full blur-[115px]"
-        style={{ background: 'radial-gradient(circle, var(--aurora-1) 0%, transparent 68%)' }}
+        className="absolute -top-[18vw] -right-[14vw] w-[72vw] h-[72vw] max-w-[920px] max-h-[920px] rounded-full"
+        style={{ background: 'radial-gradient(circle, var(--aurora-1) 0%, transparent 66%)' }}
       />
       <div
-        className="aurora-orb-b absolute -bottom-40 -left-28 w-[56vw] h-[56vw] max-w-[820px] max-h-[820px] rounded-full blur-[120px]"
-        style={{ background: 'radial-gradient(circle, var(--aurora-2) 0%, transparent 68%)' }}
+        className="absolute -bottom-[20vw] -left-[14vw] w-[74vw] h-[74vw] max-w-[960px] max-h-[960px] rounded-full"
+        style={{ background: 'radial-gradient(circle, var(--aurora-2) 0%, transparent 66%)' }}
       />
       <div
-        className="aurora-orb-c absolute top-[24%] left-[26%] w-[42vw] h-[42vw] max-w-[600px] max-h-[600px] rounded-full blur-[125px]"
-        style={{ background: 'radial-gradient(circle, var(--aurora-3) 0%, transparent 72%)' }}
+        className="absolute top-[22%] left-[20%] w-[56vw] h-[56vw] max-w-[740px] max-h-[740px] rounded-full"
+        style={{ background: 'radial-gradient(circle, var(--aurora-3) 0%, transparent 70%)' }}
       />
       <div
-        className="aurora-orb-d absolute bottom-[10%] right-[14%] w-[44vw] h-[44vw] max-w-[640px] max-h-[640px] rounded-full blur-[125px]"
-        style={{ background: 'radial-gradient(circle, var(--aurora-4) 0%, transparent 70%)' }}
+        className="hidden sm:block absolute bottom-[8%] right-[12%] w-[54vw] h-[54vw] max-w-[720px] max-h-[720px] rounded-full"
+        style={{ background: 'radial-gradient(circle, var(--aurora-4) 0%, transparent 68%)' }}
       />
 
-      {/* Classic Royal Playing-Card Diamond Weave Lattice (faded softly at edges) */}
+      {/* Classic Royal Playing-Card Diamond Weave Lattice */}
       <div
         className="absolute inset-0 opacity-[0.04] dark:opacity-[0.075]"
         style={{
@@ -134,13 +131,13 @@ export function AmbientBackground() {
         }}
       />
 
-      {/* Subtle Floating 3D Glass Playing Cards */}
-      {FLOATING_CARDS.map(({ id, rank, Suit, left, size, tone, duration, delay, blurClass }) => {
+      {/* Floating Playing Cards (no backdrop-blur for zero GPU composite lag) */}
+      {FLOATING_CARDS.map(({ id, rank, Suit, left, size, tone, duration, delay, blurClass, desktopOnly }) => {
         const styleTone = CARD_TONE_CLASS[tone];
         return (
           <div
             key={id}
-            className={`luxury-card-rise absolute -bottom-36 ${size} ${blurClass}`}
+            className={`luxury-card-rise absolute -bottom-36 ${size} ${blurClass} ${desktopOnly ? 'hidden sm:block' : ''}`}
             style={{
               left,
               ['--dur' as string]: duration,
@@ -148,9 +145,8 @@ export function AmbientBackground() {
             }}
           >
             <div
-              className={`w-full h-full rounded-2xl border backdrop-blur-[2px] p-1.5 sm:p-2 flex flex-col justify-between shadow-[0_18px_36px_-18px_rgba(0,0,0,0.75)] ${styleTone.card}`}
+              className={`w-full h-full rounded-2xl border p-1.5 sm:p-2 flex flex-col justify-between shadow-[0_14px_26px_-18px_rgba(0,0,0,0.6)] ${styleTone.card}`}
             >
-              {/* Inner hairline royal border */}
               <div className="w-full h-full rounded-[10px] border border-[#e8b84b]/20 flex flex-col justify-between p-1 sm:p-1.5">
                 <div className={`flex items-center gap-0.5 leading-none font-display font-bold text-[10px] sm:text-xs ${styleTone.ink}`}>
                   <span>{rank}</span>
@@ -170,10 +166,10 @@ export function AmbientBackground() {
       })}
 
       {/* Rising Classic Playing-Card Suits & Crowns */}
-      {RISING_SUITS.map(({ id, Icon, left, size, colorDark, colorLight, duration, delay }) => (
+      {RISING_SUITS.map(({ id, Icon, left, size, colorDark, colorLight, duration, delay, desktopOnly }) => (
         <span
           key={id}
-          className={`suit-rise absolute -bottom-16 ${size}`}
+          className={`suit-rise absolute -bottom-16 ${size} ${desktopOnly ? 'hidden sm:block' : ''}`}
           style={{
             left,
             ['--dur' as string]: duration,
@@ -190,11 +186,11 @@ export function AmbientBackground() {
         </span>
       ))}
 
-      {/* Gentle Antique-Gold Dust Motes */}
-      {GOLD_SPARKS.map(({ id, left, size, duration, delay }) => (
+      {/* Gentle Antique-Gold Dust Motes (no animated box-shadow) */}
+      {GOLD_SPARKS.map(({ id, left, size, duration, delay, desktopOnly }) => (
         <span
           key={id}
-          className={`gold-mote absolute -bottom-4 ${size} rounded-full bg-[#e8b84b] shadow-[0_0_8px_rgba(232,184,75,0.65)]`}
+          className={`gold-mote absolute -bottom-4 ${size} rounded-full bg-[#e8b84b] ${desktopOnly ? 'hidden sm:block' : ''}`}
           style={{
             left,
             ['--dur' as string]: duration,

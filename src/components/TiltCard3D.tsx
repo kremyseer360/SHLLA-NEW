@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 
 interface TiltCard3DProps {
   children: React.ReactNode;
@@ -10,8 +10,9 @@ interface TiltCard3DProps {
 }
 
 /**
- * Apple-inspired interactive 3D perspective card with subtle pointer-reactive
- * tilt and dynamic radial specular glare. Falls back gracefully on touch.
+ * Zero-re-render interactive 3D card:
+ * - Updates transform directly via DOM ref on desktop mouse hover only
+ * - Zero overhead on touch devices (iOS / Android) for instant scroll & tap response
  */
 export function TiltCard3D({
   children,
@@ -22,31 +23,32 @@ export function TiltCard3D({
   asButton = true,
 }: TiltCard3DProps) {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [transform, setTransform] = useState('perspective(900px) rotateX(0deg) rotateY(0deg) translateZ(0px)');
-  const [glare, setGlare] = useState({ x: 50, y: 20 });
+  const sheenRef = useRef<HTMLDivElement | null>(null);
 
   const handleMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'mouse' || !ref.current) return;
     const rect = ref.current.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     const px = (e.clientX - rect.left) / rect.width;
     const py = (e.clientY - rect.top) / rect.height;
     const rx = (0.5 - py) * maxTilt * 2;
     const ry = (px - 0.5) * maxTilt * 2;
-    setTransform(`perspective(900px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateY(-3px)`);
-    setGlare({ x: Math.round(px * 100), y: Math.round(py * 100) });
+    ref.current.style.transform = `perspective(900px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateY(-3px)`;
+    if (sheenRef.current) {
+      sheenRef.current.style.background = `radial-gradient(280px circle at ${Math.round(px * 100)}% ${Math.round(py * 100)}%, rgba(255, 255, 255, 0.14), transparent 68%)`;
+    }
   };
 
-  const handleLeave = () => {
-    setTransform('perspective(900px) rotateX(0deg) rotateY(0deg) translateZ(0px)');
+  const handleLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || !ref.current) return;
+    ref.current.style.transform = '';
   };
 
   const inner = (
     <>
       <div
-        className="tilt-sheen absolute inset-0 rounded-[inherit] z-0"
-        style={{
-          background: `radial-gradient(280px circle at ${glare.x}% ${glare.y}%, rgba(255, 255, 255, 0.14), transparent 68%)`,
-        }}
+        ref={sheenRef}
+        className="tilt-sheen hidden sm:block absolute inset-0 rounded-[inherit] z-0"
       />
       <div className="relative z-10 h-full w-full flex flex-col justify-between gap-4">
         {children}
@@ -60,13 +62,13 @@ export function TiltCard3D({
         ref={ref}
         onPointerMove={handleMove}
         onPointerLeave={handleLeave}
-        style={{ ...style, transform }}
+        style={style}
         className={`tilt-card-3d relative overflow-hidden ${className}`}
       >
         <button
           type="button"
           onClick={onClick}
-          className="w-full h-full text-right p-5 flex flex-col justify-between gap-4 cursor-pointer"
+          className="w-full h-full text-right p-5 flex flex-col justify-between gap-4 cursor-pointer active:scale-[0.985] transition-transform"
         >
           {inner}
         </button>
@@ -79,7 +81,7 @@ export function TiltCard3D({
       ref={ref}
       onPointerMove={handleMove}
       onPointerLeave={handleLeave}
-      style={{ ...style, transform }}
+      style={style}
       className={`tilt-card-3d relative overflow-hidden ${className}`}
     >
       {inner}

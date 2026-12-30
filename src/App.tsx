@@ -321,13 +321,41 @@ export default function App() {
     toastTimerRef.current = setTimeout(() => setToast(null), 3200);
   }, []);
 
-  // Persist state (and active account snapshot locally)
+  // Persist state (debounced to keep rapid mobile taps at 60fps, flushed on hide/close)
+  const latestStateRef = useRef(state);
+  const latestAccountIdRef = useRef(accountsStore.activeAccountId);
   useEffect(() => {
-    saveAppState(state);
-    if (accountsStore.activeAccountId) {
-      saveAccountStateSnapshot(accountsStore.activeAccountId, state);
-    }
+    latestStateRef.current = state;
+    latestAccountIdRef.current = accountsStore.activeAccountId;
   }, [state, accountsStore.activeAccountId]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      saveAppState(state);
+      if (accountsStore.activeAccountId) {
+        saveAccountStateSnapshot(accountsStore.activeAccountId, state);
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [state, accountsStore.activeAccountId]);
+
+  useEffect(() => {
+    const flush = () => {
+      saveAppState(latestStateRef.current);
+      if (latestAccountIdRef.current) {
+        saveAccountStateSnapshot(latestAccountIdRef.current, latestStateRef.current);
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
 
   // Persist local accounts registry
   useEffect(() => {

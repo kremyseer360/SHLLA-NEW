@@ -187,6 +187,8 @@ html:not(.dark)[data-palette="sapphire"] {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   h1,
@@ -202,6 +204,7 @@ html:not(.dark)[data-palette="sapphire"] {
   input,
   textarea {
     -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
 }
 
@@ -302,8 +305,7 @@ html:not(.dark) .felt-hero {
 }
 
 .tilt-card-3d {
-  transform-style: preserve-3d;
-  will-change: transform;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tilt-card-3d .tilt-sheen {
@@ -312,8 +314,39 @@ html:not(.dark) .felt-hero {
   transition: opacity 0.28s ease;
 }
 
-.tilt-card-3d:hover .tilt-sheen {
-  opacity: 1;
+@media (hover: hover) and (pointer: fine) {
+  .tilt-card-3d:hover .tilt-sheen {
+    opacity: 1;
+  }
+}
+
+/* Mobile / WebView 60fps Glass Optimization: keeps luxury look with zero scroll jank */
+@media (max-width: 1023px) {
+  .lounge-card,
+  .lounge-subtle,
+  .felt-hero {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .lounge-card {
+    background: var(--bg-surface-solid);
+  }
+  html.dark .lounge-card {
+    background: rgba(13, 17, 20, 0.94);
+  }
+  .lounge-subtle {
+    background: rgba(239, 237, 232, 0.94);
+  }
+  html.dark .lounge-subtle {
+    background: rgba(20, 24, 28, 0.94);
+  }
+  .topbar-glass,
+  .bottombar-glass,
+  .glass-bar,
+  .music-liquid-glass {
+    backdrop-filter: blur(10px) saturate(140%) !important;
+    -webkit-backdrop-filter: blur(10px) saturate(140%) !important;
+  }
 }
 
 .pb-safe {
@@ -338,48 +371,46 @@ html:not(.dark) .felt-hero {
   @keyframes staggerIn {
     from {
       opacity: 0;
-      transform: translateY(18px) rotateX(4deg);
+      transform: translate3d(0, 14px, 0);
     }
     to {
       opacity: 1;
-      transform: translateY(0) rotateX(0deg);
+      transform: translate3d(0, 0, 0);
     }
   }
   .animate-stagger {
-    animation: staggerIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: staggerIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   @keyframes auroraFloatA {
     0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-    35% { transform: translate3d(8vw, 6vh, 0) scale(1.12); }
-    70% { transform: translate3d(-5vw, 10vh, 0) scale(0.94); }
+    50% { transform: translate3d(6vw, 5vh, 0) scale(1.08); }
   }
   @keyframes auroraFloatB {
     0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-    40% { transform: translate3d(-9vw, -5vh, 0) scale(1.1); }
-    75% { transform: translate3d(6vw, -8vh, 0) scale(0.92); }
+    50% { transform: translate3d(-6vw, -5vh, 0) scale(1.06); }
   }
   @keyframes auroraFloatC {
     0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-    50% { transform: translate3d(5vw, -9vh, 0) scale(1.16); }
+    50% { transform: translate3d(4vw, -6vh, 0) scale(1.08); }
   }
 
   .aurora-orb-a {
-    animation: auroraFloatA 22s ease-in-out infinite;
+    animation: auroraFloatA 26s ease-in-out infinite;
   }
   .aurora-orb-b {
-    animation: auroraFloatB 26s ease-in-out infinite;
+    animation: auroraFloatB 30s ease-in-out infinite;
   }
   .aurora-orb-c {
-    animation: auroraFloatC 30s ease-in-out infinite;
+    animation: auroraFloatC 34s ease-in-out infinite;
   }
   .aurora-orb-d {
-    animation: auroraFloatA 28s ease-in-out infinite reverse;
+    animation: auroraFloatA 32s ease-in-out infinite reverse;
   }
 
   @keyframes floatSuit {
     0%, 100% { transform: translate3d(0, 0, 0) rotate(var(--r, 0deg)); }
-    50% { transform: translate3d(0, -18px, 0) rotate(calc(var(--r, 0deg) + 8deg)); }
+    50% { transform: translate3d(0, -14px, 0) rotate(calc(var(--r, 0deg) + 6deg)); }
   }
   .suit-drift {
     animation: floatSuit var(--dur, 12s) ease-in-out infinite;
@@ -387,85 +418,88 @@ html:not(.dark) .felt-hero {
 
   @keyframes suitRiseFlow {
     0% {
-      transform: translate3d(0, 10vh, 0) rotate(0deg) scale(0.84);
+      transform: translate3d(0, 10vh, 0) rotate(0deg) scale(0.88);
       opacity: 0;
     }
     14% {
-      opacity: var(--suit-peak-opacity, 0.24);
+      opacity: var(--suit-peak-opacity, 0.22);
     }
     50% {
-      transform: translate3d(24px, -56vh, 0) rotate(160deg) scale(1.06);
-      opacity: var(--suit-peak-opacity, 0.24);
+      transform: translate3d(20px, -56vh, 0) rotate(160deg) scale(1.04);
+      opacity: var(--suit-peak-opacity, 0.22);
     }
     86% {
-      opacity: calc(var(--suit-peak-opacity, 0.24) * 0.85);
+      opacity: calc(var(--suit-peak-opacity, 0.22) * 0.85);
     }
     100% {
-      transform: translate3d(-18px, -118vh, 0) rotate(320deg) scale(0.88);
+      transform: translate3d(-14px, -118vh, 0) rotate(320deg) scale(0.9);
       opacity: 0;
     }
   }
   .suit-rise {
-    animation: suitRiseFlow var(--dur, 22s) linear infinite;
+    animation: suitRiseFlow var(--dur, 24s) linear infinite;
     animation-delay: var(--delay, 0s);
-    will-change: transform, opacity;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
     --suit-peak-opacity: 0.22;
   }
   html.dark .suit-rise {
-    --suit-peak-opacity: 0.34;
+    --suit-peak-opacity: 0.32;
   }
 
   @keyframes luxuryCardRise {
     0% {
-      transform: translate3d(0, 14vh, 0) rotate(-14deg) rotateY(-14deg) scale(0.86);
+      transform: translate3d(0, 14vh, 0) rotate(-12deg) scale(0.9);
       opacity: 0;
     }
     14% {
-      opacity: var(--card-peak-opacity, 0.28);
+      opacity: var(--card-peak-opacity, 0.24);
     }
     50% {
-      transform: translate3d(22px, -58vh, 0) rotate(10deg) rotateY(16deg) scale(1.02);
-      opacity: var(--card-peak-opacity, 0.28);
+      transform: translate3d(18px, -58vh, 0) rotate(8deg) scale(1);
+      opacity: var(--card-peak-opacity, 0.24);
     }
     86% {
-      opacity: calc(var(--card-peak-opacity, 0.28) * 0.78);
+      opacity: calc(var(--card-peak-opacity, 0.24) * 0.78);
     }
     100% {
-      transform: translate3d(-16px, -124vh, 0) rotate(24deg) rotateY(-10deg) scale(0.92);
+      transform: translate3d(-14px, -124vh, 0) rotate(20deg) scale(0.94);
       opacity: 0;
     }
   }
   .luxury-card-rise {
-    animation: luxuryCardRise var(--dur, 38s) linear infinite;
+    animation: luxuryCardRise var(--dur, 40s) linear infinite;
     animation-delay: var(--delay, 0s);
-    will-change: transform, opacity;
-    --card-peak-opacity: 0.24;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    --card-peak-opacity: 0.22;
   }
   html.dark .luxury-card-rise {
-    --card-peak-opacity: 0.34;
+    --card-peak-opacity: 0.32;
   }
 
   @keyframes goldMoteRise {
     0% {
-      transform: translate3d(0, 4vh, 0) scale(0.6);
+      transform: translate3d(0, 4vh, 0) scale(0.7);
       opacity: 0;
     }
     22% {
-      opacity: 0.55;
+      opacity: 0.5;
     }
     65% {
-      transform: translate3d(16px, -62vh, 0) scale(1.1);
-      opacity: 0.38;
+      transform: translate3d(14px, -62vh, 0) scale(1.05);
+      opacity: 0.36;
     }
     100% {
-      transform: translate3d(-12px, -110vh, 0) scale(0.5);
+      transform: translate3d(-10px, -110vh, 0) scale(0.6);
       opacity: 0;
     }
   }
   .gold-mote {
-    animation: goldMoteRise var(--dur, 18s) ease-in-out infinite;
+    animation: goldMoteRise var(--dur, 20s) ease-in-out infinite;
     animation-delay: var(--delay, 0s);
-    will-change: transform, opacity;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
   }
 
   @keyframes vinylSpin {
@@ -780,64 +814,53 @@ html.dark .music-liquid-glass {
   animation: scorePulseRose 780ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes creditsBorderFlow {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-
-@keyframes creditsTextShimmer {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-
 @keyframes creditsLightSweep {
-  0% { transform: translateX(-140%) skewX(-20deg); opacity: 0; }
-  20% { opacity: 0.7; }
-  55% { opacity: 0.7; }
-  100% { transform: translateX(260%) skewX(-20deg); opacity: 0; }
-}
-
-@keyframes creditsFloatOrb {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(10px, -8px, 0) scale(1.12); }
+  0% { transform: translate3d(-135%, 0, 0) skewX(-18deg); opacity: 0; }
+  18% { opacity: 0.65; }
+  52% { opacity: 0.65; }
+  75%, 100% { transform: translate3d(295%, 0, 0) skewX(-18deg); opacity: 0; }
 }
 
 @keyframes creditsSuitBob {
   0%, 100% { transform: translate3d(0, 0, 0) rotate(var(--sr, 0deg)); }
-  50% { transform: translate3d(0, -8px, 0) rotate(calc(var(--sr, 0deg) + 10deg)); }
+  50% { transform: translate3d(0, -7px, 0) rotate(calc(var(--sr, 0deg) + 8deg)); }
 }
 
-@keyframes creditsCrownGlow {
+@keyframes creditsRingPulse {
   0%, 100% {
-    transform: translateY(0) scale(1);
-    box-shadow: 0 0 0 0 rgba(232, 184, 75, 0.34), 0 10px 26px -10px rgba(232, 184, 75, 0.52);
+    transform: scale(1) translateZ(0);
+    opacity: 0.55;
   }
   50% {
-    transform: translateY(-2px) scale(1.045);
-    box-shadow: 0 0 0 9px rgba(232, 184, 75, 0), 0 14px 32px -10px rgba(232, 184, 75, 0.68);
+    transform: scale(1.22) translateZ(0);
+    opacity: 0;
   }
 }
 
-.credits-animated-frame {
-  background: linear-gradient(125deg, rgba(232, 184, 75, 0.8), rgba(30, 168, 120, 0.68), rgba(168, 32, 63, 0.72), rgba(247, 214, 116, 0.85), rgba(30, 168, 120, 0.65));
-  background-size: 320% 320%;
-  animation: creditsBorderFlow 8s ease-in-out infinite;
+.credits-static-frame {
+  background: linear-gradient(135deg, rgba(232, 184, 75, 0.82), rgba(30, 168, 120, 0.72), rgba(168, 32, 63, 0.74), rgba(247, 214, 116, 0.85));
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  contain: layout paint;
+}
+
+.credits-surface {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  isolation: isolate;
 }
 
 .credits-brand-text {
-  background: linear-gradient(100deg, #b57d0e 0%, #0f7d58 28%, #d99f24 52%, #a8203f 76%, #b57d0e 100%);
-  background-size: 260% 100%;
+  background: linear-gradient(100deg, #b57d0e 0%, #0f7d58 42%, #a8203f 82%, #b57d0e 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: creditsTextShimmer 6.5s ease-in-out infinite;
 }
 
 html.dark .credits-brand-text {
-  background: linear-gradient(100deg, #f8e5a6 0%, #e8b84b 24%, #35d49f 50%, #f5d37d 76%, #f8e5a6 100%);
-  background-size: 260% 100%;
+  background: linear-gradient(100deg, #f8e5a6 0%, #e8b84b 35%, #35d49f 72%, #f5d37d 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -848,22 +871,27 @@ html.dark .credits-brand-text {
   position: absolute;
   inset-block: 0;
   left: 0;
-  width: 38%;
+  width: 34%;
   pointer-events: none;
-  background: linear-gradient(90deg, transparent 0%, rgba(255, 240, 198, 0.22) 50%, transparent 100%);
-  animation: creditsLightSweep 5.8s ease-in-out infinite;
-}
-
-.credits-orb {
-  animation: creditsFloatOrb 11s ease-in-out infinite;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 244, 210, 0.16) 50%, transparent 100%);
+  transform: translate3d(-135%, 0, 0) skewX(-18deg);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  animation: creditsLightSweep 6.2s ease-in-out infinite;
 }
 
 .credits-suit-bob {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   animation: creditsSuitBob var(--sd, 7s) ease-in-out infinite;
 }
 
-.credits-crown-pulse {
-  animation: creditsCrownGlow 3.2s ease-in-out infinite;
+.credits-ring-pulse {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  animation: creditsRingPulse 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -891,12 +919,9 @@ html.dark .credits-brand-text {
   .animate-bar-up,
   .eq-bar,
   .music-ring,
-  .credits-animated-frame,
-  .credits-brand-text,
   .credits-sweep::after,
-  .credits-orb,
   .credits-suit-bob,
-  .credits-crown-pulse {
+  .credits-ring-pulse {
     animation: none !important;
   }
 }
