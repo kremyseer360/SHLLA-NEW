@@ -14,7 +14,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { ArchiveRecord, DebtItem, GameKey, ShillaAppState, ThemePalette } from '../types/shilla';
+import type { ArchiveGameKey, ArchiveRecord, DebtItem, ShillaAppState, ThemePalette } from '../types/shilla';
 import { buildArchiveCsv } from '../utils/gameRules';
 import { getFixedAndroidConfigBundle } from '../utils/androidConfigBundle';
 import { downloadTextFile } from '../utils/storage';
@@ -28,11 +28,13 @@ const PALETTE_OPTIONS: Array<{ id: ThemePalette; name: string; desc: string; swa
   { id: 'amoled', name: 'أموليد صافي', desc: 'أسود نقي لتوفير البطارية', swatch: 'linear-gradient(135deg,#000000,#18181b,#e8b339)' },
 ];
 
-const GAME_NAMES: Record<GameKey, string> = {
+const GAME_NAMES: Record<ArchiveGameKey, string> = {
   trix: 'تركس عادي',
   complex: 'تركس كمبلكس',
   syrian: 'طرنيب سوري 41',
   classic: 'طرنيب عادي',
+  baloot: 'بلوت',
+  free: 'عدّاد حر',
 };
 
 interface ArchiveViewProps {
@@ -60,7 +62,7 @@ export function ArchiveView({
   onImportBackup,
   onToast,
 }: ArchiveViewProps) {
-  const [filterGame, setFilterGame] = useState<'all' | GameKey>('all');
+  const [filterGame, setFilterGame] = useState<'all' | ArchiveGameKey>('all');
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'archive' | 'debts' | 'android'>('archive');
 
@@ -207,7 +209,7 @@ export function ArchiveView({
               />
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {(['all', 'trix', 'complex', 'syrian', 'classic'] as const).map((g) => (
+              {(['all', 'trix', 'complex', 'syrian', 'classic', 'baloot', 'free'] as const).map((g) => (
                 <button
                   key={g}
                   type="button"

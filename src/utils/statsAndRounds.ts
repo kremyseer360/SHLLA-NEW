@@ -1,4 +1,4 @@
-import type { ArchiveRecord, GameKey, HistoryEntry } from '../types/shilla';
+import type { ArchiveGameKey, ArchiveRecord, HistoryEntry } from '../types/shilla';
 
 /**
  * Computes which seat (0..seatCount-1) should deal next based on completed rounds.
@@ -350,22 +350,24 @@ export interface SeasonStats {
   totalMatches: number;
   totalRounds: number;
   topChampion: PlayerSeasonStat | null;
-  highestScoreRecord: { player: string; score: number; game: GameKey; date: number } | null;
-  mostPlayedGame: { game: GameKey; count: number } | null;
-  gameCounts: Record<GameKey, number>;
+  highestScoreRecord: { player: string; score: number; game: ArchiveGameKey; date: number } | null;
+  mostPlayedGame: { game: ArchiveGameKey; count: number } | null;
+  gameCounts: Record<ArchiveGameKey, number>;
   leaderboard: PlayerSeasonStat[];
-  recentScores: Array<{ label: string; score: number; winner: string; game: GameKey }>;
+  recentScores: Array<{ label: string; score: number; winner: string; game: ArchiveGameKey }>;
 }
 
 /**
  * Computes season leaderboard & insights purely from the archived matches list.
  */
 export function computeSeasonStats(archive: ArchiveRecord[]): SeasonStats {
-  const gameCounts: Record<GameKey, number> = {
+  const gameCounts: Record<ArchiveGameKey, number> = {
     trix: 0,
     complex: 0,
     syrian: 0,
     classic: 0,
+    baloot: 0,
+    free: 0,
   };
 
   const playerMap = new Map<
@@ -374,7 +376,7 @@ export function computeSeasonStats(archive: ArchiveRecord[]): SeasonStats {
   >();
 
   let totalRounds = 0;
-  let highestScoreRecord: { player: string; score: number; game: GameKey; date: number } | null = null;
+  let highestScoreRecord: { player: string; score: number; game: ArchiveGameKey; date: number } | null = null;
 
   for (const rec of archive) {
     gameCounts[rec.game] = (gameCounts[rec.game] ?? 0) + 1;
@@ -436,8 +438,8 @@ export function computeSeasonStats(archive: ArchiveRecord[]): SeasonStats {
       return b.bestScore - a.bestScore;
     });
 
-  let mostPlayedGame: { game: GameKey; count: number } | null = null;
-  for (const key of Object.keys(gameCounts) as GameKey[]) {
+  let mostPlayedGame: { game: ArchiveGameKey; count: number } | null = null;
+  for (const key of Object.keys(gameCounts) as ArchiveGameKey[]) {
     if (gameCounts[key] > 0 && (!mostPlayedGame || gameCounts[key] > mostPlayedGame.count)) {
       mostPlayedGame = { game: key, count: gameCounts[key] };
     }

@@ -1,6 +1,7 @@
 export type GameMode = 'individual' | 'teams';
 export type TableSlot = 'table1' | 'table2';
 export type GameKey = 'trix' | 'complex' | 'syrian' | 'classic';
+export type ArchiveGameKey = GameKey | 'baloot' | 'free';
 export type ClassicRuleMode = 'official' | 'custom50' | 'both';
 export type SelfDoubleRule = 'net' | 'full';
 export type TrixContract = 'sheikh' | 'banat' | 'dinari' | 'latoosh' | 'trix';
@@ -26,7 +27,11 @@ export type AppView =
   | 'complex'
   | 'syrian'
   | 'classic'
+  | 'baloot'
+  | 'free'
   | 'tournament'
+  | 'wheel'
+  | 'night'
   | 'challenges'
   | 'draw'
   | 'sync'
@@ -112,7 +117,7 @@ export interface ChallengeItem {
 
 export interface ArchiveRecord {
   id: string;
-  game: GameKey;
+  game: ArchiveGameKey;
   table: TableSlot;
   date: number;
   title: string;
@@ -201,6 +206,27 @@ export interface TournamentState {
   finishedAt: number | null;
 }
 
+export type BalootMode = 'sun' | 'hokm';
+export type BalootMult = 'normal' | 'double' | 'triple' | 'four' | 'gahwa';
+
+export interface BalootState {
+  started: boolean;
+  target: number;
+  teams: [string, string];
+  scores: [number, number];
+  history: HistoryEntry[];
+  winnerTeam: 0 | 1 | null;
+}
+
+export interface FreeCounterState {
+  title: string;
+  players: string[];
+  scores: number[];
+  winRule: 'high' | 'low';
+  target: number | null;
+  history: HistoryEntry[];
+}
+
 export interface ShillaAppState {
   version: string;
   theme: ThemeMode;
@@ -216,6 +242,9 @@ export interface ShillaAppState {
   savedProfiles: SavedSquadProfile[];
   draw: DrawPoolState;
   tournament?: TournamentState | null;
+  baloot?: BalootState;
+  freeCounter?: FreeCounterState;
+  punishments?: string[];
   wakeLockEnabled: boolean;
 }
 

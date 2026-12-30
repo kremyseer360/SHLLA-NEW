@@ -1,20 +1,24 @@
 import React, { useMemo } from 'react';
 import { Award, Crown, Flame, Gamepad2, Medal, TrendingUp, Trophy } from 'lucide-react';
-import type { ArchiveRecord, GameKey } from '../types/shilla';
+import type { ArchiveGameKey, ArchiveRecord } from '../types/shilla';
 import { computeSeasonStats } from '../utils/statsAndRounds';
 
-const GAME_LABELS: Record<GameKey, string> = {
+const GAME_LABELS: Record<ArchiveGameKey, string> = {
   trix: 'تركس عادي',
   complex: 'كمبلكس',
   syrian: 'سوري 41',
   classic: 'طرنيب عادي',
+  baloot: 'بلوت',
+  free: 'عدّاد حر',
 };
 
-const GAME_COLORS: Record<GameKey, string> = {
+const GAME_COLORS: Record<ArchiveGameKey, string> = {
   trix: 'var(--accent-emerald)',
   complex: 'var(--accent-gold)',
   syrian: 'var(--accent-rose)',
   classic: 'var(--accent-sky)',
+  baloot: 'var(--accent-amethyst)',
+  free: '#34d399',
 };
 
 export function StatsPanel({ archive }: { archive: ArchiveRecord[] }) {
@@ -153,7 +157,7 @@ export function StatsPanel({ archive }: { archive: ArchiveRecord[] }) {
           </div>
 
           <div className="space-y-2">
-            {(Object.keys(GAME_LABELS) as GameKey[]).map((g) => {
+            {(Object.keys(GAME_LABELS) as ArchiveGameKey[]).map((g) => {
               const count = stats.gameCounts[g];
               const pct = Math.round((count / maxGameCount) * 100);
               return (

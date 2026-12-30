@@ -40,6 +40,32 @@ interface FloatingMusicDockProps {
  * 2) A sliding Apple-style frosted-glass bottom mini player bar when toggled open.
  * 3) The full IndexedDB offline library modal.
  */
+const DOCK_POS_KEY = 'shilla_music_dock_pos_v1';
+
+interface DockPos {
+  side: 'left' | 'right';
+  yPct: number; // 0.14 .. 0.86 of viewport height
+  tucked: boolean;
+}
+
+function loadDockPos(): DockPos {
+  try {
+    const raw = localStorage.getItem(DOCK_POS_KEY);
+    if (!raw) return { side: 'left', yPct: 0.8, tucked: false };
+    const parsed = JSON.parse(raw) as Partial<DockPos>;
+    return {
+      side: parsed.side === 'right' ? 'right' : 'left',
+      yPct:
+        typeof parsed.yPct === 'number' && Number.isFinite(parsed.yPct)
+          ? Math.min(0.86, Math.max(0.14, parsed.yPct))
+          : 0.8,
+      tucked: Boolean(parsed.tucked),
+    };
+  } catch {
+    return { side: 'left', yPct: 0.8, tucked: false };
+  }
+}
+
 export function FloatingMusicDock({
   libraryOpen,
   onLibraryOpenChange,
@@ -47,6 +73,8 @@ export function FloatingMusicDock({
   onToast,
 }: FloatingMusicDockProps) {
   const [barOpen, setBarOpen] = useState(false);
+  const [dockPos, setDockPos] = useState<DockPos>(loadDockPos);
+  const [dragCoords, setDragCoords] = useState<{ x: number; y: number } | null>(null);
   const [tracks, setTracks] = useState<TrackItem[]>([]);
   const [currentIdx, setCurrentIdx] = useState<number>(-1);
   const [playing, setPlaying] = useState(false);
@@ -60,6 +88,21 @@ export function FloatingMusicDock({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const blobUrlRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  }>({ active: false, pointerId: -1, startX: 0, startY: 0, moved: false });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DOCK_POS_KEY, JSON.stringify(dockPos));
+    } catch {
+      // ignore storage errors
+    }
+  }, [dockPos]);
 
   const reloadTracks = async () => {
     const [bundled, local] = await Promise.all([
@@ -213,28 +256,102 @@ export function FloatingMusicDock({
         }}
       />
 
-      {/* Floating Liquid-Glass Music Orb Button (shown when bar is collapsed) */}
+      {/* Floating Draggable Liquid-Glass Music Orb (snaps to left/right edge & tucks cleanly) */}
       {!barOpen && (
-        <button
-          type="button"
-          onClick={() => setBarOpen(true)}
-          aria-label="إظهار شريط الموسيقى"
-          title="شريط الموسيقى العائم"
-          className="fixed bottom-[74px] left-4 lg:bottom-6 lg:left-6 z-40 w-13 h-13 rounded-full music-fab-glass flex items-center justify-center cursor-pointer group"
-        >
-          {playing && (
-            <span className="music-ring absolute inset-0 rounded-full border border-[#e8b84b]/75 pointer-events-none" />
-          )}
-          {playing ? (
-            <div className="flex items-end gap-[3px] h-4">
-              <span className="w-[3px] h-3.5 rounded-full bg-white eq-bar" />
-              <span className="w-[3px] h-4 rounded-full bg-white eq-bar" style={{ animationDelay: '0.18s' }} />
-              <span className="w-[3px] h-2.5 rounded-full bg-white eq-bar" style={{ animationDelay: '0.36s' }} />
-            </div>
-          ) : (
-            <Music2 className="w-5 h-5 transition-transform group-hover:scale-110" />
-          )}
-        </button>
+        dockPos.tucked ? (
+          <button
+            type="button"
+            onClick={() => setDockPos((prev) => ({ ...prev, tucked: false }))}
+            aria-label="إظهار زر الموسيقى"
+            title="اضغط لإظهار زر الموسيقى"
+            style={{ top: `${Math.round(dockPos.yPct * 100)}%`, transform: 'translateY(-50%)' }}
+            className={`fixed ${dockPos.side === 'left' ? 'left-0 rounded-r-2xl border-l-0' : 'right-0 rounded-l-2xl border-r-0'} z-40 w-7 h-12 music-fab-glass flex items-center justify-center cursor-pointer border border-[#e8b84b]/45 opacity-85 hover:opacity-100 transition-opacity touch-none`}
+          >
+            {playing ? (
+              <span className="w-2 h-2 rounded-full bg-[#f5d37d] animate-pulse" />
+            ) : (
+              <Music2 className="w-3.5 h-3.5" />
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              dragRef.current = {
+                active: true,
+                pointerId: e.pointerId,
+                startX: e.clientX,
+                startY: e.clientY,
+                moved: false,
+              };
+            }}
+            onPointerMove={(e) => {
+              if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
+              const dx = e.clientX - dragRef.current.startX;
+              const dy = e.clientY - dragRef.current.startY;
+              if (!dragRef.current.moved && Math.hypot(dx, dy) < 7) return;
+              dragRef.current.moved = true;
+              const vw = window.innerWidth || 390;
+              const vh = window.innerHeight || 844;
+              const x = Math.min(vw - 28, Math.max(28, e.clientX));
+              const y = Math.min(vh - 96, Math.max(72, e.clientY));
+              setDragCoords({ x, y });
+            }}
+            onPointerUp={(e) => {
+              if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
+              const moved = dragRef.current.moved;
+              dragRef.current.active = false;
+              dragRef.current.moved = false;
+              try {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              } catch {
+                // ignore
+              }
+              if (moved) {
+                const vw = window.innerWidth || 390;
+                const vh = window.innerHeight || 844;
+                const side: 'left' | 'right' = e.clientX < vw / 2 ? 'left' : 'right';
+                const yPct = Math.min(0.84, Math.max(0.14, e.clientY / vh));
+                setDragCoords(null);
+                setDockPos({ side, yPct, tucked: false });
+              } else {
+                setDragCoords(null);
+                setBarOpen(true);
+              }
+            }}
+            onPointerCancel={() => {
+              dragRef.current.active = false;
+              dragRef.current.moved = false;
+              setDragCoords(null);
+            }}
+            aria-label="إظهار شريط الموسيقى (اسحب لتغيير المكان)"
+            title="اضغط لفتح الموسيقى · اسحب لتغيير المكان"
+            style={
+              dragCoords
+                ? { left: `${dragCoords.x - 26}px`, top: `${dragCoords.y - 26}px`, bottom: 'auto', right: 'auto' }
+                : {
+                    top: `${Math.round(dockPos.yPct * 100)}%`,
+                    transform: 'translateY(-50%)',
+                    ...(dockPos.side === 'left' ? { left: '12px' } : { right: '12px' }),
+                  }
+            }
+            className="fixed z-40 w-[52px] h-[52px] rounded-full music-fab-glass flex items-center justify-center cursor-grab active:cursor-grabbing group touch-none select-none"
+          >
+            {playing && (
+              <span className="music-ring absolute inset-0 rounded-full border border-[#e8b84b]/75 pointer-events-none" />
+            )}
+            {playing ? (
+              <div className="flex items-end gap-[3px] h-4 pointer-events-none">
+                <span className="w-[3px] h-3.5 rounded-full bg-white eq-bar" />
+                <span className="w-[3px] h-4 rounded-full bg-white eq-bar" style={{ animationDelay: '0.18s' }} />
+                <span className="w-[3px] h-2.5 rounded-full bg-white eq-bar" style={{ animationDelay: '0.36s' }} />
+              </div>
+            ) : (
+              <Music2 className="w-5 h-5 transition-transform group-hover:scale-110 pointer-events-none" />
+            )}
+          </button>
+        )
       )}
 
       {/* Sliding Apple Liquid Glass Bottom Mini Music Player Bar */}
@@ -321,6 +438,19 @@ export function FloatingMusicDock({
                   title="قائمة المقاطع"
                 >
                   <ListMusic className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBarOpen(false);
+                    setDockPos((prev) => ({ ...prev, tucked: true }));
+                    onToast('انكمش زر الموسيقى على طرف الشاشة — اضغط اللسان الصغير لإرجاعه', 'info');
+                  }}
+                  className="h-8 px-2 rounded-full hover:bg-black/10 dark:hover:bg-white/15 flex items-center justify-center text-[10px] font-bold text-[var(--ink-secondary)] cursor-pointer transition whitespace-nowrap"
+                  aria-label="إخفاء الزر للطرف"
+                  title="إخفاء الزر على طرف الشاشة"
+                >
+                  للطرف
                 </button>
                 <button
                   type="button"

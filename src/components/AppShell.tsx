@@ -14,6 +14,10 @@ import {
   VolumeX,
   UserCircle2,
   Swords,
+  Sparkles,
+  MoonStar,
+  Hash,
+  Layers,
 } from 'lucide-react';
 import type { AppView, TableSlot, ThemeMode, UserAccount } from '../types/shilla';
 import { AmbientBackground } from './AmbientBackground';
@@ -69,7 +73,11 @@ const SIDEBAR_ITEMS: Array<{
   { id: 'complex', label: 'تركس كمبلكس', group: 'games', renderIcon: () => <LuxuryComplexIcon className="w-5 h-5" />, activeClass: 'bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] border-[var(--border-strong)]' },
   { id: 'syrian', label: 'طرنيب سوري 41', group: 'games', renderIcon: () => <LuxuryHeartIcon className="w-5 h-5" />, activeClass: 'bg-[var(--accent-rose-soft)] text-[var(--accent-rose)] border-[var(--accent-rose)]/30' },
   { id: 'classic', label: 'طرنيب عادي', group: 'games', renderIcon: () => <LuxuryDiamondIcon className="w-5 h-5" />, activeClass: 'bg-[var(--accent-sky-soft)] text-[var(--accent-sky)] border-[var(--accent-sky)]/30' },
+  { id: 'baloot', label: 'حاسبة البلوت', group: 'games', renderIcon: () => <Layers className="w-4 h-4 text-[#c084fc]" />, activeClass: 'bg-[var(--accent-amethyst-soft)] text-[var(--accent-amethyst)] border-[var(--accent-amethyst)]/30' },
+  { id: 'free', label: 'عدّاد عام حر', group: 'games', renderIcon: () => <Hash className="w-4 h-4 text-[#34d399]" />, activeClass: 'bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)] border-[var(--accent-emerald)]/30' },
   { id: 'tournament', label: 'الدوري والبطولة', group: 'squad', renderIcon: () => <Swords className="w-4 h-4 text-[#e8b84b]" />, activeClass: 'bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] border-[var(--border-strong)]' },
+  { id: 'wheel', label: 'عجلة الأحكام', group: 'squad', renderIcon: () => <Sparkles className="w-4 h-4 text-[#fb7185]" />, activeClass: 'bg-[var(--accent-rose-soft)] text-[var(--accent-rose)] border-[var(--accent-rose)]/30' },
+  { id: 'night', label: 'ملخص السهرة', group: 'squad', renderIcon: () => <MoonStar className="w-4 h-4 text-[#f5d37d]" />, activeClass: 'bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] border-[var(--border-strong)]' },
   { id: 'challenges', label: 'التحديات والأبطال', group: 'squad', renderIcon: () => <Trophy className="w-4 h-4 text-[#e8b84b]" />, activeClass: 'bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] border-[var(--border-strong)]' },
   { id: 'draw', label: 'القرعة العشوائية', group: 'squad', renderIcon: () => <Dices className="w-4 h-4 text-[#e8b84b]" />, activeClass: 'bg-[var(--accent-amethyst-soft)] text-[var(--accent-amethyst)] border-[var(--accent-amethyst)]/25' },
   { id: 'sync', label: 'المزامنة و QR', group: 'squad', renderIcon: (a) => <LuxurySyncIcon active={a} className="w-5 h-5" />, activeClass: 'bg-[var(--accent-sky-soft)] text-[var(--accent-sky)] border-[var(--accent-sky)]/25' },
@@ -507,8 +515,16 @@ export function getViewTitle(view: AppView): string {
       return 'طرنيب سوري 41';
     case 'classic':
       return 'طرنيب عادي';
+    case 'baloot':
+      return 'حاسبة البلوت';
+    case 'free':
+      return 'عدّاد عام حر';
     case 'tournament':
       return 'الدوري والبطولة';
+    case 'wheel':
+      return 'عجلة الأحكام';
+    case 'night':
+      return 'ملخص السهرة';
     case 'challenges':
       return 'التحديات والأبطال';
     case 'draw':

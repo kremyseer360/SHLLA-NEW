@@ -19,6 +19,16 @@ import { FloatingMusicDock } from './components/FloatingMusicDock';
 import { Syrian41View } from './components/Syrian41View';
 import { TrixView } from './components/TrixView';
 import { TournamentView } from './components/TournamentView';
+import { PunishmentWheelView } from './components/PunishmentWheelView';
+import { BalootView } from './components/BalootView';
+import { FreeCounterView } from './components/FreeCounterView';
+import { NightSummaryView } from './components/NightSummaryView';
+import {
+  createEmptyBalootState,
+  createEmptyFreeCounterState,
+  DEFAULT_PUNISHMENTS,
+  computeFreeStandings,
+} from './utils/newGames';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
   applyLiveSquadPayload,
@@ -91,6 +101,7 @@ export default function App() {
   const [musicOpen, setMusicOpen] = useState(false);
   const [adjustTarget, setAdjustTarget] = useState<{ game: GameKey; playerIdx: number } | null>(null);
   const [preview, setPreview] = useState<{ dataUrl: string; title: string } | null>(null);
+  const [wheelLoser, setWheelLoser] = useState<string | null>(null);
 
   const activeAccount: UserAccount | null =
     accountsStore.accounts.find((a) => a.id === accountsStore.activeAccountId) || null;
@@ -117,6 +128,10 @@ export default function App() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const myClientIdRef = useRef<string>(getSessionClientId());
   const autoPushSkipFirstRef = useRef(true);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [view]);
 
   useEffect(() => {
     testConnection().catch(() => {});
@@ -987,6 +1002,162 @@ export default function App() {
             onArchive={() => archiveGame('classic')}
             onShare={() => shareGameCard('classic')}
             sfxEnabled={state.sfxEnabled}
+            onToast={showToast}
+          />
+        )}
+
+        {view === 'baloot' && (
+          <BalootView
+            state={state.baloot || createEmptyBalootState()}
+            onUpdate={(baloot) => {
+              if (!guardEditable()) return;
+              setState((prev) => ({ ...prev, baloot }));
+            }}
+            onArchive={() => {
+              if (!guardEditable()) return;
+              const b = state.baloot || createEmptyBalootState();
+              const winIdx = b.scores[0] >= b.scores[1] ? 0 : 1;
+              const winnerName = b.teams[winIdx];
+              const record: ArchiveRecord = {
+                id: `arc_${Date.now()}`,
+                game: 'baloot',
+                table: state.activeTable,
+                date: Date.now(),
+                title: `${winnerName} يتصدر البلوت`,
+                modeLabel: `هدف ${b.target || 152}`,
+                participants: [...b.teams],
+                scores: [...b.scores],
+                winnerName,
+                rounds: b.history.length,
+                summary: `${b.teams[0]}: ${b.scores[0]} · ${b.teams[1]}: ${b.scores[1]}`,
+              };
+              setState((prev) => {
+                const nextChamps = { ...prev.champions };
+                const cur = nextChamps[winnerName] || { wins: 0, sheikhs: 0, trixFirst: 0, cleans: 0, sy45: 0 };
+                cur.wins += 1;
+                nextChamps[winnerName] = { ...cur };
+                return { ...prev, archive: [record, ...prev.archive], champions: nextChamps };
+              });
+              if (squadSession && squadSession.mode === 'cloud' && firebaseUser) {
+                saveArchiveRecordCloud(squadSession, record)
+                  .then(() => setCloudArchiveCount((c) => c + 1))
+                  .catch(() => {});
+              }
+              showToast('تمت أرشفة مباراة البلوت بنجاح', 'ok');
+            }}
+            onShare={async () => {
+              const b = state.baloot || createEmptyBalootState();
+              const ordered = b.scores[0] >= b.scores[1] ? [0, 1] : [1, 0];
+              const dataUrl = await generateResultsCardDataUrl({
+                title: 'نتائج البلوت',
+                subtitle: `${state.sync.squadName || 'شِلّة بلس'} · ${b.history.length} صكة`,
+                badgeText: `هدف ${b.target || 152}`,
+                rows: ordered.map((idx, r) => ({
+                  label: `#${r + 1} ${b.teams[idx]}`,
+                  value: `${b.scores[idx]} نقطة`,
+                  highlight: r === 0,
+                })),
+                footer: 'شِلّة بلس · حاسبة البلوت',
+              });
+              if (dataUrl) setPreview({ dataUrl, title: 'بطاقة نتائج البلوت' });
+            }}
+            onOpenWheelForLoser={(name) => {
+              setWheelLoser(name);
+              setView('wheel');
+            }}
+            sfxEnabled={state.sfxEnabled}
+            onToast={showToast}
+          />
+        )}
+
+        {view === 'free' && (
+          <FreeCounterView
+            state={state.freeCounter || createEmptyFreeCounterState()}
+            onUpdate={(freeCounter) => {
+              if (!guardEditable()) return;
+              setState((prev) => ({ ...prev, freeCounter }));
+            }}
+            onArchive={() => {
+              if (!guardEditable()) return;
+              const fc = state.freeCounter || createEmptyFreeCounterState();
+              const ranked = computeFreeStandings(fc.players, fc.scores, fc.winRule);
+              const winnerName = ranked[0]?.name || fc.players[0];
+              const record: ArchiveRecord = {
+                id: `arc_${Date.now()}`,
+                game: 'free',
+                table: state.activeTable,
+                date: Date.now(),
+                title: `${winnerName} يتصدر ${fc.title || 'العدّاد الحر'}`,
+                modeLabel: fc.winRule === 'high' ? 'الأعلى يفوز' : 'الأقل يفوز',
+                participants: [...fc.players],
+                scores: [...fc.scores],
+                winnerName,
+                rounds: fc.history.length,
+                summary: fc.players.map((p, i) => `${p}: ${fc.scores[i] ?? 0}`).join(' · '),
+              };
+              setState((prev) => {
+                const nextChamps = { ...prev.champions };
+                const cur = nextChamps[winnerName] || { wins: 0, sheikhs: 0, trixFirst: 0, cleans: 0, sy45: 0 };
+                cur.wins += 1;
+                nextChamps[winnerName] = { ...cur };
+                return { ...prev, archive: [record, ...prev.archive], champions: nextChamps };
+              });
+              if (squadSession && squadSession.mode === 'cloud' && firebaseUser) {
+                saveArchiveRecordCloud(squadSession, record)
+                  .then(() => setCloudArchiveCount((c) => c + 1))
+                  .catch(() => {});
+              }
+              showToast('تمت أرشفة الجولة بنجاح', 'ok');
+            }}
+            onShare={async () => {
+              const fc = state.freeCounter || createEmptyFreeCounterState();
+              const ranked = computeFreeStandings(fc.players, fc.scores, fc.winRule);
+              const dataUrl = await generateResultsCardDataUrl({
+                title: fc.title || 'عدّاد عام حر',
+                subtitle: `${state.sync.squadName || 'شِلّة بلس'} · ${fc.history.length} حركة`,
+                badgeText: fc.winRule === 'high' ? 'الأعلى يفوز' : 'الأقل يفوز',
+                rows: ranked.map((r) => ({
+                  label: `#${r.rank} ${r.name}`,
+                  value: `${r.score} نقطة`,
+                  highlight: r.rank === 1,
+                  negative: r.score < 0,
+                })),
+                footer: 'شِلّة بلس · عدّاد الشلة الحر',
+              });
+              if (dataUrl) setPreview({ dataUrl, title: `بطاقة نتائج ${fc.title || 'العدّاد'}` });
+            }}
+            onOpenWheelForLoser={(name) => {
+              setWheelLoser(name);
+              setView('wheel');
+            }}
+            sfxEnabled={state.sfxEnabled}
+            onToast={showToast}
+          />
+        )}
+
+        {view === 'wheel' && (
+          <PunishmentWheelView
+            players={[...activeTable.players]}
+            initialLoser={wheelLoser}
+            punishments={state.punishments || DEFAULT_PUNISHMENTS}
+            onUpdatePunishments={(punishments) => {
+              if (!guardEditable()) return;
+              setState((prev) => ({ ...prev, punishments }));
+            }}
+            sfxEnabled={state.sfxEnabled}
+            onToast={showToast}
+          />
+        )}
+
+        {view === 'night' && (
+          <NightSummaryView
+            archive={state.archive}
+            squadName={state.sync.squadName || 'شِلّة بلس'}
+            onOpenWheelForLoser={(name) => {
+              setWheelLoser(name);
+              setView('wheel');
+            }}
+            onOpenPreview={(dataUrl, title) => setPreview({ dataUrl, title })}
             onToast={showToast}
           />
         )}

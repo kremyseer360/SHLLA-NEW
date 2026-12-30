@@ -5,9 +5,13 @@ import {
   Club,
   Crown,
   Dices,
+  Hash,
   History,
+  Layers,
+  MoonStar,
   Radio,
   Spade,
+  Sparkles,
   Swords,
   Trophy,
   Users,
@@ -124,9 +128,35 @@ export function HomeLounge({
       progressLabel: table.classic.started ? 'استكمال' : 'ابدأ الآن',
       active: table.classic.started,
     },
+    {
+      id: 'baloot',
+      title: 'حاسبة البلوت',
+      subtitle: 'صن · حكم · كبوت · دبل · مشاريع',
+      renderIcon: () => <Layers className="w-7 h-7 text-[#d8b4fe] drop-shadow-[0_4px_10px_rgba(168,85,247,0.4)]" />,
+      accentClass: 'bg-gradient-to-br from-[#35174f]/85 to-[#160824]/90 border border-[#e8b84b]/35',
+      statusText: state.baloot?.started
+        ? `${state.baloot.scores[0]} - ${state.baloot.scores[1]} · هدف ${state.baloot.target || 152}`
+        : 'سباق إلى 152 نقطة · فريقان',
+      progressLabel: state.baloot?.started ? 'استكمال' : 'ابدأ الآن',
+      active: Boolean(state.baloot?.started),
+    },
+    {
+      id: 'free',
+      title: 'عدّاد عام حر',
+      subtitle: 'أونو · دومينو · كوتشينة · أي لعبة',
+      renderIcon: () => <Hash className="w-7 h-7 text-[#6ee7b7] drop-shadow-[0_4px_10px_rgba(16,185,129,0.4)]" />,
+      accentClass: 'bg-gradient-to-br from-[#0e3f3b]/85 to-[#061c1a]/90 border border-[#e8b84b]/35',
+      statusText: state.freeCounter && state.freeCounter.history.length > 0
+        ? `${state.freeCounter.title} · ${state.freeCounter.players.length} لاعبين`
+        : '2 إلى 8 لاعبين · أعلى أو أقل يفوز',
+      progressLabel: state.freeCounter && state.freeCounter.history.length > 0 ? 'استكمال' : 'ابدأ الآن',
+      active: Boolean(state.freeCounter && state.freeCounter.history.length > 0),
+    },
   ];
 
   const quickTools = [
+    { id: 'wheel' as AppView, title: 'عجلة الأحكام', desc: 'حكم للخاسر', icon: Sparkles, tone: 'text-[#fb7185] bg-gradient-to-br from-[#4d1225]/75 to-[#18050b]/85 border border-[#e8b84b]/30' },
+    { id: 'night' as AppView, title: 'ملخص السهرة', desc: 'بطاقة واتساب', icon: MoonStar, tone: 'text-[#f5d37d] bg-gradient-to-br from-[#3b2909]/75 to-[#140d03]/85 border border-[#e8b84b]/30' },
     { id: 'draw' as AppView, title: 'القرعة', desc: '4 إلى 8 لاعبين', icon: Dices, tone: 'text-[#e8b84b] bg-gradient-to-br from-[#3b2909]/70 to-[#140d03]/85 border border-[#e8b84b]/30' },
     { id: 'challenges' as AppView, title: 'التحديات', desc: `${doneChallenges}/${state.challenges.length} منجز`, icon: Trophy, tone: 'text-[#e8b84b] bg-gradient-to-br from-[#4d1225]/70 to-[#18050b]/85 border border-[#e8b84b]/30' },
     { id: 'sync' as AppView, title: 'المزامنة', desc: state.sync.squadCode, icon: Radio, tone: 'text-[#35c493] bg-gradient-to-br from-[#0e402e]/70 to-[#061812]/85 border border-[#e8b84b]/30' },
@@ -324,7 +354,7 @@ export function HomeLounge({
           </div>
         </TiltCard3D>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5">
           {quickTools.map((tool, i) => {
             const Icon = tool.icon;
             return (
