@@ -269,6 +269,7 @@ export function CountStepper({
   max = 13,
   onChange,
   onStep,
+  onFillRest,
   sharedSum,
   sharedTotal,
   sfxEnabled = true,
@@ -279,12 +280,17 @@ export function CountStepper({
   max?: number;
   onChange?: (next: number) => void;
   onStep?: (delta: 1 | -1) => void;
+  onFillRest?: () => void;
   sharedSum?: number;
   sharedTotal?: number;
   sfxEnabled?: boolean;
 }) {
   const atMin = value <= 0;
   const atMax = value >= max;
+  const remaining =
+    sharedTotal !== undefined && sharedSum !== undefined
+      ? Math.max(0, sharedTotal - sharedSum)
+      : Math.max(0, max - value);
 
   const handleDelta = (delta: 1 | -1) => {
     if (sharedTotal !== undefined && sharedSum !== undefined) {
@@ -297,6 +303,14 @@ export function CountStepper({
     }
   };
 
+  const handleFillRest = () => {
+    if (!onFillRest || remaining <= 0) return;
+    if (sharedTotal !== undefined) {
+      playStepperTick(sharedTotal, sharedTotal, sfxEnabled);
+    }
+    onFillRest();
+  };
+
   return (
     <div className="lounge-subtle rounded-xl p-2.5 flex items-center justify-between gap-2 select-none">
       <div className="min-w-0">
@@ -304,6 +318,18 @@ export function CountStepper({
         {sublabel && <div className="text-[10px] text-[var(--ink-muted)] num">{sublabel}</div>}
       </div>
       <div className="flex items-center gap-1.5 shrink-0">
+        {onFillRest && remaining > 0 && (
+          <button
+            type="button"
+            onClick={handleFillRest}
+            className="h-9 px-2 rounded-lg bg-[var(--accent-gold-soft)] border border-[var(--accent-gold)]/35 text-[var(--accent-gold)] text-[11px] font-bold whitespace-nowrap flex items-center gap-1 hover:bg-[var(--accent-gold)]/20 active:scale-95 transition touch-manipulation cursor-pointer"
+            aria-label={`إكمال الباقي لـ ${label} (+${remaining})`}
+            title={`إعطاء الباقي (${remaining}) لـ ${label}`}
+          >
+            <span>الباقي</span>
+            <span dir="ltr" className="num text-[10px] opacity-90">+{remaining}</span>
+          </button>
+        )}
         <button
           type="button"
           disabled={atMin}

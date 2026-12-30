@@ -461,6 +461,12 @@ export function ComplexView({
                     onStep={(delta) => {
                       setBanatCounts((prev) => setClampedSharedCount(prev, i, prev[i] + delta, 4));
                     }}
+                    onFillRest={() => {
+                      setBanatCounts((prev) => {
+                        const rem = Math.max(0, 4 - prev.reduce((a, b) => a + b, 0));
+                        return setClampedSharedCount(prev, i, prev[i] + rem, 4);
+                      });
+                    }}
                   />
                 ))}
               </div>
@@ -498,6 +504,12 @@ export function ComplexView({
                     onStep={(delta) => {
                       setDinariCounts((prev) => setClampedSharedCount(prev, i, prev[i] + delta, 13));
                     }}
+                    onFillRest={() => {
+                      setDinariCounts((prev) => {
+                        const rem = Math.max(0, 13 - prev.reduce((a, b) => a + b, 0));
+                        return setClampedSharedCount(prev, i, prev[i] + rem, 13);
+                      });
+                    }}
                   />
                 ))}
               </div>
@@ -534,6 +546,12 @@ export function ComplexView({
                     sfxEnabled={sfxEnabled}
                     onStep={(delta) => {
                       setLatooshCounts((prev) => setClampedSharedCount(prev, i, prev[i] + delta, 13));
+                    }}
+                    onFillRest={() => {
+                      setLatooshCounts((prev) => {
+                        const rem = Math.max(0, 13 - prev.reduce((a, b) => a + b, 0));
+                        return setClampedSharedCount(prev, i, prev[i] + rem, 13);
+                      });
                     }}
                   />
                 ))}

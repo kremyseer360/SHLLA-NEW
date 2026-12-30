@@ -884,6 +884,12 @@ export function TrixView({
                   onStep={(delta) => {
                     setDinariCounts((prev) => setClampedSharedCount(prev, idx, prev[idx] + delta, 13));
                   }}
+                  onFillRest={() => {
+                    setDinariCounts((prev) => {
+                      const rem = Math.max(0, 13 - prev.reduce((a, b) => a + b, 0));
+                      return setClampedSharedCount(prev, idx, prev[idx] + rem, 13);
+                    });
+                  }}
                 />
               ))}
             </div>
@@ -928,6 +934,12 @@ export function TrixView({
                   sfxEnabled={sfxEnabled}
                   onStep={(delta) => {
                     setLatooshCounts((prev) => setClampedSharedCount(prev, idx, prev[idx] + delta, 13));
+                  }}
+                  onFillRest={() => {
+                    setLatooshCounts((prev) => {
+                      const rem = Math.max(0, 13 - prev.reduce((a, b) => a + b, 0));
+                      return setClampedSharedCount(prev, idx, prev[idx] + rem, 13);
+                    });
                   }}
                 />
               ))}
