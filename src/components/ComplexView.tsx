@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Archive, Check, Crown, RotateCcw, Share2, Undo2 } from 'lucide-react';
+import { Archive, Check, Crown, Lock, RotateCcw, Share2, Undo2 } from 'lucide-react';
 import type { ComplexContract, ComplexState, GameMode, SelfDoubleRule } from '../types/shilla';
 import {
   calculateComplexAllDeltas,
@@ -284,20 +284,44 @@ export function ComplexView({
         <div className="grid grid-cols-4 gap-2">
           {state.kingdomOrder.map((pIdx, kIdx) => {
             const count = (state.lockedContracts[kIdx] || []).length;
+            const totalLocked = Object.values(state.lockedContracts).reduce((sum, arr) => sum + arr.length, 0);
+            const isOrderLocked = state.history.length > 0 || totalLocked > 0;
+            const active = state.currentKingdomIdx === kIdx;
+            const done = count >= 2;
+            const lockedTab = isOrderLocked && !active;
             return (
               <button
                 key={kIdx}
                 type="button"
-                onClick={() => onUpdate({ ...state, currentKingdomIdx: kIdx })}
-                className={`rounded-xl p-2 text-center border cursor-pointer ${
-                  state.currentKingdomIdx === kIdx
-                    ? 'bg-[var(--accent-gold-soft)] border-[var(--accent-gold)] text-[var(--accent-gold)]'
-                    : count >= 2
-                      ? 'bg-[var(--accent-emerald-soft)] border-transparent text-[var(--accent-emerald)]'
-                      : 'bg-[var(--bg-subtle)] border-transparent text-[var(--ink-secondary)]'
+                aria-disabled={lockedTab}
+                aria-current={active ? 'step' : undefined}
+                onClick={() => {
+                  if (active) return;
+                  if (isOrderLocked) {
+                    onToast(
+                      done || kIdx < state.currentKingdomIdx
+                        ? 'مقفلة — لا يمكن الرجوع لمملكة منتهية بعد تسجيل أول جولة'
+                        : 'مقفلة — أكمل المملكة الحالية أولاً للانتقال للتالية',
+                      'info',
+                    );
+                    return;
+                  }
+                  onUpdate({ ...state, currentKingdomIdx: kIdx });
+                }}
+                className={`rounded-xl p-2 text-center border transition ${
+                  active
+                    ? 'bg-[var(--accent-gold-soft)] border-[var(--accent-gold)] text-[var(--accent-gold)] cursor-default'
+                    : isOrderLocked
+                      ? done
+                        ? 'bg-[var(--accent-emerald-soft)] border-transparent text-[var(--accent-emerald)] opacity-80 cursor-not-allowed'
+                        : 'bg-[var(--bg-subtle)] border-transparent text-[var(--ink-muted)] opacity-60 cursor-not-allowed'
+                      : 'bg-[var(--bg-subtle)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--accent-gold)]/50 hover:text-[var(--ink-primary)] cursor-pointer'
                 }`}
               >
-                <div className="text-xs font-bold truncate">{players[pIdx]}</div>
+                <div className="text-xs font-bold truncate flex items-center justify-center gap-1">
+                  {lockedTab && <Lock className="w-2.5 h-2.5 shrink-0 opacity-80" />}
+                  <span className="truncate">{players[pIdx]}</span>
+                </div>
                 <div className="text-[10px] num">{count}/2</div>
               </button>
             );

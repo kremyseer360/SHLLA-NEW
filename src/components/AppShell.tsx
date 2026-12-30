@@ -13,6 +13,7 @@ import {
   Volume2,
   VolumeX,
   UserCircle2,
+  Swords,
 } from 'lucide-react';
 import type { AppView, TableSlot, ThemeMode, UserAccount } from '../types/shilla';
 import { AmbientBackground } from './AmbientBackground';
@@ -51,6 +52,8 @@ interface AppShellProps {
   onToggleWakeLock: () => void;
   sfxEnabled: boolean;
   onToggleSfx: () => void;
+  isViewer?: boolean;
+  onUnlockViewer?: () => void;
   children: React.ReactNode;
 }
 
@@ -66,6 +69,7 @@ const SIDEBAR_ITEMS: Array<{
   { id: 'complex', label: 'تركس كمبلكس', group: 'games', renderIcon: () => <LuxuryComplexIcon className="w-5 h-5" />, activeClass: 'bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] border-[var(--border-strong)]' },
   { id: 'syrian', label: 'طرنيب سوري 41', group: 'games', renderIcon: () => <LuxuryHeartIcon className="w-5 h-5" />, activeClass: 'bg-[var(--accent-rose-soft)] text-[var(--accent-rose)] border-[var(--accent-rose)]/30' },
   { id: 'classic', label: 'طرنيب عادي', group: 'games', renderIcon: () => <LuxuryDiamondIcon className="w-5 h-5" />, activeClass: 'bg-[var(--accent-sky-soft)] text-[var(--accent-sky)] border-[var(--accent-sky)]/30' },
+  { id: 'tournament', label: 'الدوري والبطولة', group: 'squad', renderIcon: () => <Swords className="w-4 h-4 text-[#e8b84b]" />, activeClass: 'bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] border-[var(--border-strong)]' },
   { id: 'challenges', label: 'التحديات والأبطال', group: 'squad', renderIcon: () => <Trophy className="w-4 h-4 text-[#e8b84b]" />, activeClass: 'bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] border-[var(--border-strong)]' },
   { id: 'draw', label: 'القرعة العشوائية', group: 'squad', renderIcon: () => <Dices className="w-4 h-4 text-[#e8b84b]" />, activeClass: 'bg-[var(--accent-amethyst-soft)] text-[var(--accent-amethyst)] border-[var(--accent-amethyst)]/25' },
   { id: 'sync', label: 'المزامنة و QR', group: 'squad', renderIcon: (a) => <LuxurySyncIcon active={a} className="w-5 h-5" />, activeClass: 'bg-[var(--accent-sky-soft)] text-[var(--accent-sky)] border-[var(--accent-sky)]/25' },
@@ -105,6 +109,8 @@ export function AppShell({
   onToggleWakeLock,
   sfxEnabled,
   onToggleSfx,
+  isViewer = false,
+  onUnlockViewer,
   children,
 }: AppShellProps) {
   const isTarneebActive = view === 'syrian' || view === 'classic';
@@ -386,7 +392,34 @@ export function AppShell({
         </header>
 
         {/* Scrollable Content */}
-        <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-5 lg:px-7 py-4 sm:py-6 pb-24 lg:pb-24">
+        <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-5 lg:px-7 py-4 sm:py-6 pb-32 lg:pb-24">
+          {isViewer && (
+            <div
+              role="status"
+              className="mb-4 rounded-2xl px-3.5 py-2.5 bg-gradient-to-l from-[#3a0d1c]/90 via-[#15181c]/92 to-[#0b3124]/90 border border-[#e8b84b]/40 text-[#f8eed2] shadow-lg flex items-center justify-between gap-3 animate-reveal-panel"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-[#e8b84b]/18 border border-[#e8b84b]/35 flex items-center justify-center shrink-0">
+                  <Eye className="w-4 h-4 text-[#f5d37d]" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold truncate">وضع المشاهد فقط</div>
+                  <div className="text-[11px] text-[#f8eed2]/75 truncate">
+                    التحديث المباشر شغّال · التعديل مقفل
+                  </div>
+                </div>
+              </div>
+              {onUnlockViewer && (
+                <button
+                  type="button"
+                  onClick={onUnlockViewer}
+                  className="shrink-0 h-8 px-3 rounded-xl bg-[#e8b84b]/18 hover:bg-[#e8b84b]/30 border border-[#e8b84b]/45 text-[11px] font-bold text-[#f8e4a8] transition cursor-pointer"
+                >
+                  فتح التعديل
+                </button>
+              )}
+            </div>
+          )}
           {children}
         </main>
       </div>
@@ -474,6 +507,8 @@ export function getViewTitle(view: AppView): string {
       return 'طرنيب سوري 41';
     case 'classic':
       return 'طرنيب عادي';
+    case 'tournament':
+      return 'الدوري والبطولة';
     case 'challenges':
       return 'التحديات والأبطال';
     case 'draw':

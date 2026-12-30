@@ -3,6 +3,7 @@ import {
   Archive,
   Check,
   Crown,
+  Lock,
   RotateCcw,
   Share2,
   ShieldAlert,
@@ -381,13 +382,25 @@ export function TrixView({
           </div>
 
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-[var(--ink-secondary)]">من معه 7♥️ (أول مملكة)؟</div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-[var(--ink-secondary)]">من معه 7♥️ (أول مملكة)؟</div>
+              <button
+                type="button"
+                onClick={onOpenOrderModal}
+                className="h-8 px-2.5 rounded-lg bg-[var(--accent-gold-soft)] border border-[var(--accent-gold)]/35 text-[11px] font-bold text-[var(--accent-gold)] cursor-pointer hover:brightness-105 transition"
+              >
+                ترتيب الممالك (سحب)
+              </button>
+            </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {players.map((p, idx) => (
                 <button
                   key={idx}
                   type="button"
-                  onClick={() => setStarterIdx(idx)}
+                  onClick={() => {
+                    setStarterIdx(idx);
+                    onUpdate({ ...state, kingdomOrder: getDefaultKingdomOrder(idx) });
+                  }}
                   className={`h-11 rounded-xl border text-sm font-semibold transition cursor-pointer ${
                     starterIdx === idx
                       ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
@@ -445,7 +458,8 @@ export function TrixView({
                 mode: setupMode,
                 selfDoubleRule: setupSelfRule,
                 breakPenalty: setupBreakPenalty,
-                kingdomOrder: getDefaultKingdomOrder(starterIdx),
+                kingdomOrder:
+                  state.kingdomOrder?.length === 4 ? state.kingdomOrder : getDefaultKingdomOrder(starterIdx),
                 currentKingdomIdx: 0,
                 lockedContracts: { 0: [], 1: [], 2: [], 3: [] },
                 scores: [0, 0, 0, 0],
@@ -463,6 +477,8 @@ export function TrixView({
 
   const dinariSum = dinariCounts.reduce((a, b) => a + b, 0);
   const latooshSum = latooshCounts.reduce((a, b) => a + b, 0);
+
+  const isOrderLocked = state.history.length > 0 || totalContractsDone > 0;
 
   return (
     <div className="space-y-4 animate-enter">
@@ -485,10 +501,23 @@ export function TrixView({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={onOpenOrderModal}
-              className="h-8 px-2.5 rounded-lg bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+              aria-disabled={isOrderLocked}
+              onClick={() => {
+                if (isOrderLocked) {
+                  onToast('ترتيب 7♥️ مقفل بعد تسجيل أول جولة — استخدم إعادة ضبط لبدء لعبة جديدة', 'info');
+                  return;
+                }
+                onOpenOrderModal();
+              }}
+              title={isOrderLocked ? 'الترتيب مقفل بعد تسجيل أول جولة' : 'تعديل ترتيب الممالك قبل أول تسجيل'}
+              className={`h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1 transition ${
+                isOrderLocked
+                  ? 'bg-[var(--bg-subtle)] border-[var(--border-hairline)] text-[var(--ink-muted)] opacity-70 cursor-not-allowed'
+                  : 'bg-[var(--accent-gold-soft)] border-[var(--accent-gold)]/40 text-[var(--accent-gold)] hover:brightness-105 cursor-pointer'
+              }`}
             >
-              ترتيب 7♥️
+              {isOrderLocked && <Lock className="w-3 h-3" />}
+              <span>ترتيب 7♥️</span>
             </button>
             <button
               type="button"
@@ -526,29 +555,46 @@ export function TrixView({
           </div>
         </div>
 
-        {/* 4 Kingdom selector */}
+        {/* 4 Kingdom progress indicator (unlocked until first recorded score, then locked strictly in sequence) */}
         <div className="grid grid-cols-4 gap-2">
           {state.kingdomOrder.map((playerIdx, kIdx) => {
             const count = (state.lockedContracts[kIdx] || []).length;
             const active = state.currentKingdomIdx === kIdx;
             const done = count >= 5;
+            const lockedTab = isOrderLocked && !active;
             return (
               <button
                 key={kIdx}
                 type="button"
+                aria-disabled={lockedTab}
+                aria-current={active ? 'step' : undefined}
                 onClick={() => {
+                  if (active) return;
+                  if (isOrderLocked) {
+                    onToast(
+                      done || kIdx < state.currentKingdomIdx
+                        ? 'مقفلة — لا يمكن الرجوع لمملكة منتهية بعد تسجيل أول جولة'
+                        : 'مقفلة — أكمل المملكة الحالية أولاً للانتقال للتالية',
+                      'info',
+                    );
+                    return;
+                  }
                   onUpdate({ ...state, currentKingdomIdx: kIdx });
-                  pickNextOpenContract(state.lockedContracts[kIdx] || []);
                 }}
-                className={`rounded-xl p-2 text-center border transition cursor-pointer ${
+                className={`rounded-xl p-2 text-center border transition ${
                   active
-                    ? 'bg-[var(--accent-gold-soft)] border-[var(--accent-gold)] text-[var(--accent-gold)]'
-                    : done
-                      ? 'bg-[var(--accent-emerald-soft)] border-transparent text-[var(--accent-emerald)]'
-                      : 'bg-[var(--bg-subtle)] border-transparent text-[var(--ink-secondary)]'
+                    ? 'bg-[var(--accent-gold-soft)] border-[var(--accent-gold)] text-[var(--accent-gold)] cursor-default'
+                    : isOrderLocked
+                      ? done
+                        ? 'bg-[var(--accent-emerald-soft)] border-transparent text-[var(--accent-emerald)] opacity-80 cursor-not-allowed'
+                        : 'bg-[var(--bg-subtle)] border-transparent text-[var(--ink-muted)] opacity-60 cursor-not-allowed'
+                      : 'bg-[var(--bg-subtle)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--accent-gold)]/50 hover:text-[var(--ink-primary)] cursor-pointer'
                 }`}
               >
-                <div className="text-xs font-bold truncate">{players[playerIdx]}</div>
+                <div className="text-xs font-bold truncate flex items-center justify-center gap-1">
+                  {lockedTab && <Lock className="w-2.5 h-2.5 shrink-0 opacity-80" />}
+                  <span className="truncate">{players[playerIdx]}</span>
+                </div>
                 <div className="text-[10px] num mt-0.5">{count}/5</div>
               </button>
             );

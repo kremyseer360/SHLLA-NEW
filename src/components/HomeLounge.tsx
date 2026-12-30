@@ -8,12 +8,14 @@ import {
   History,
   Radio,
   Spade,
+  Swords,
   Trophy,
   Users,
 } from 'lucide-react';
 import type { AppView, ShillaAppState, TableState } from '../types/shilla';
 import { computeStandings, getTeamDisplayScores } from '../utils/gameRules';
 import { TiltCard3D } from './TiltCard3D';
+import { CreditsBanner } from './CreditsBanner';
 import {
   LuxuryComplexIcon,
   LuxuryDiamondIcon,
@@ -127,7 +129,7 @@ export function HomeLounge({
   const quickTools = [
     { id: 'draw' as AppView, title: 'القرعة', desc: '4 إلى 8 لاعبين', icon: Dices, tone: 'text-[#e8b84b] bg-gradient-to-br from-[#3b2909]/70 to-[#140d03]/85 border border-[#e8b84b]/30' },
     { id: 'challenges' as AppView, title: 'التحديات', desc: `${doneChallenges}/${state.challenges.length} منجز`, icon: Trophy, tone: 'text-[#e8b84b] bg-gradient-to-br from-[#4d1225]/70 to-[#18050b]/85 border border-[#e8b84b]/30' },
-    { id: 'sync' as AppView, title: 'المزامنة و QR', desc: state.sync.squadCode, icon: Radio, tone: 'text-[#35c493] bg-gradient-to-br from-[#0e402e]/70 to-[#061812]/85 border border-[#e8b84b]/30' },
+    { id: 'sync' as AppView, title: 'المزامنة', desc: state.sync.squadCode, icon: Radio, tone: 'text-[#35c493] bg-gradient-to-br from-[#0e402e]/70 to-[#061812]/85 border border-[#e8b84b]/30' },
     { id: 'archive' as AppView, title: 'الأرشيف', desc: `${state.archive.length} مباراة`, icon: History, tone: 'text-[#e8b84b] bg-gradient-to-br from-[#3d1020]/70 to-[#12040a]/85 border border-[#e8b84b]/30' },
   ];
 
@@ -281,8 +283,47 @@ export function HomeLounge({
       </section>
 
       {/* Quick Lounge Tools */}
-      <section>
-        <h2 className="font-display text-lg font-bold mb-3.5">أدوات الشلة</h2>
+      <section className="space-y-3.5">
+        <h2 className="font-display text-lg font-bold">أدوات الشلة</h2>
+
+        {/* Featured Tournament & League Banner */}
+        <TiltCard3D
+          onClick={() => onNavigate('tournament')}
+          maxTilt={3.5}
+          className="group relative overflow-hidden rounded-3xl border border-[#e8b84b]/35 bg-[linear-gradient(135deg,rgba(255,250,238,0.94)_0%,rgba(232,245,239,0.94)_58%,rgba(248,236,240,0.94)_100%)] dark:bg-[linear-gradient(135deg,rgba(56,36,8,0.88)_0%,rgba(10,36,27,0.9)_56%,rgba(52,12,26,0.88)_100%)] shadow-[0_14px_34px_-18px_rgba(0,0,0,0.55)] animate-stagger"
+          style={{ animationDelay: '240ms' }}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="icon-3d w-12 h-12 rounded-2xl bg-gradient-to-br from-[#f3c85c] via-[#d99d24] to-[#7a1632] flex items-center justify-center shrink-0 text-[#140f06] transition-transform duration-300 group-hover:scale-105">
+                <Swords className="w-6 h-6" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-display text-base sm:text-lg font-extrabold text-[var(--ink-primary)] group-hover:text-[var(--accent-gold)] transition-colors truncate">
+                    الدوري والبطولة
+                  </h3>
+                  {state.tournament && (
+                    <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)] border border-[var(--accent-emerald)]/30">
+                      {state.tournament.champion ? 'منتهية' : 'شغّالة'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[var(--ink-secondary)] mt-0.5 truncate">
+                  {state.tournament
+                    ? `${state.tournament.title} · ${state.tournament.participants.length} مشاركين · ${
+                        state.tournament.champion
+                          ? `البطل: ${state.tournament.champion}`
+                          : `${state.tournament.matches.filter((m) => m.done).length}/${state.tournament.matches.length} مباريات`
+                      }`
+                    : 'دوري نقاط أو خروج المغلوب (4 أو 8 فرق) · مزامنة فورية'}
+                </p>
+              </div>
+            </div>
+            <ArrowLeft className="w-4 h-4 text-[var(--accent-gold)] group-hover:-translate-x-1.5 transition-transform shrink-0" />
+          </div>
+        </TiltCard3D>
+
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
           {quickTools.map((tool, i) => {
             const Icon = tool.icon;
@@ -308,6 +349,9 @@ export function HomeLounge({
           })}
         </div>
       </section>
+
+      {/* Creative Animated English Credits Banner */}
+      <CreditsBanner />
     </div>
   );
 }

@@ -258,5 +258,205 @@ service cloud.firestore {
 
       allow delete: if isVerified() && isValidSquadCode(squadCode) && existing().ownerId == request.auth.uid;
     }
+
+    // ---- Encrypted Squad Vault Helpers ----
+    function isValidSquadId(id) {
+      return id is string && id.size() >= 16 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEncryptedEnvelope(env, maxCtLen) {
+      return env is map
+        && env.keys().hasAll(['v', 'iv', 'ct'])
+        && env.keys().hasOnly(['v', 'iv', 'ct'])
+        && env.v == 1
+        && env.iv is string
+        && env.iv.size() >= 12
+        && env.iv.size() <= 32
+        && env.ct is string
+        && env.ct.size() >= 1
+        && env.ct.size() <= maxCtLen;
+    }
+
+    function isValidSquadVault(data, squadId) {
+      return data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.squadId is string
+        && data.squadId == squadId
+        && isValidSquadId(data.squadId)
+        && data.verifierHash is string
+        && data.verifierHash.size() == 64
+        && data.verifierHash.matches('^[a-f0-9]+$')
+        && data.rev is int
+        && data.rev >= 1
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 40
+        && data.appVersion is string
+        && data.appVersion.size() >= 1
+        && data.appVersion.size() <= 20
+        && data.archiveCount is int
+        && data.archiveCount >= 0
+        && isValidEncryptedEnvelope(data.enc, 600000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSquadArchiveRecord(data, recordId) {
+      return data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.recordId is string
+        && data.recordId == recordId
+        && isValidId(data.recordId)
+        && data.createdAtMs is int
+        && data.createdAtMs >= 0
+        && isValidEncryptedEnvelope(data.enc, 60000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSquadDebtRecord(data, debtId) {
+      return data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.debtId is string
+        && data.debtId == debtId
+        && isValidId(data.debtId)
+        && data.createdAtMs is int
+        && data.createdAtMs >= 0
+        && isValidEncryptedEnvelope(data.enc, 20000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isSquadVaultOwner(squadId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/squads/$(squadId))
+        && get(/databases/$(database)/documents/squads/$(squadId)).data.ownerId == request.auth.uid;
+    }
+
+    // ---- /squads/{squadId}: End-to-end encrypted Squad Account live vault ----
+    match /squads/{squadId} {
+      // Never allow listing/scraping squad vaults
+      allow list: if false;
+      allow get: if isSignedIn() && isValidSquadId(squadId) && existing().ownerId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isValidSquadId(squadId)
+        && incoming().keys().hasAll([
+          'ownerId', 'squadId', 'verifierHash', 'rev',
+          'updatedBy', 'appVersion', 'archiveCount', 'enc', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'squadId', 'verifierHash', 'rev',
+          'updatedBy', 'appVersion', 'archiveCount', 'enc', 'createdAt', 'updatedAt'
+        ])
+        && isValidSquadVault(incoming(), squadId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidSquadId(squadId)
+        && isValidSquadVault(incoming(), squadId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().squadId == existing().squadId
+        && incoming().verifierHash == existing().verifierHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().rev >= existing().rev
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'rev', 'updatedBy', 'appVersion', 'archiveCount', 'enc', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidSquadId(squadId) && existing().ownerId == request.auth.uid;
+
+      // ---- /squads/{squadId}/archive/{recordId}: Unlimited paginated encrypted matches ----
+      match /archive/{recordId} {
+        allow get: if isSignedIn()
+          && isValidSquadId(squadId)
+          && isValidId(recordId)
+          && existing().ownerId == request.auth.uid
+          && isSquadVaultOwner(squadId);
+
+        allow list: if isSignedIn()
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isSignedIn()
+          && isValidSquadId(squadId)
+          && isValidId(recordId)
+          && incoming().keys().hasAll(['ownerId', 'recordId', 'createdAtMs', 'enc', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'recordId', 'createdAtMs', 'enc', 'createdAt', 'updatedAt'])
+          && isValidSquadArchiveRecord(incoming(), recordId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isSquadVaultOwner(squadId);
+
+        allow update: if isSignedIn()
+          && isValidSquadId(squadId)
+          && isValidId(recordId)
+          && isValidSquadArchiveRecord(incoming(), recordId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().recordId == existing().recordId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['createdAtMs', 'enc', 'updatedAt'])
+          && isSquadVaultOwner(squadId);
+
+        allow delete: if isSignedIn()
+          && isValidSquadId(squadId)
+          && isValidId(recordId)
+          && existing().ownerId == request.auth.uid
+          && isSquadVaultOwner(squadId);
+      }
+
+      // ---- /squads/{squadId}/debts/{debtId}: Unlimited paginated encrypted debts ----
+      match /debts/{debtId} {
+        allow get: if isSignedIn()
+          && isValidSquadId(squadId)
+          && isValidId(debtId)
+          && existing().ownerId == request.auth.uid
+          && isSquadVaultOwner(squadId);
+
+        allow list: if isSignedIn()
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isSignedIn()
+          && isValidSquadId(squadId)
+          && isValidId(debtId)
+          && incoming().keys().hasAll(['ownerId', 'debtId', 'createdAtMs', 'enc', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['ownerId', 'debtId', 'createdAtMs', 'enc', 'createdAt', 'updatedAt'])
+          && isValidSquadDebtRecord(incoming(), debtId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isSquadVaultOwner(squadId);
+
+        allow update: if isSignedIn()
+          && isValidSquadId(squadId)
+          && isValidId(debtId)
+          && isValidSquadDebtRecord(incoming(), debtId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().debtId == existing().debtId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['createdAtMs', 'enc', 'updatedAt'])
+          && isSquadVaultOwner(squadId);
+
+        allow delete: if isSignedIn()
+          && isValidSquadId(squadId)
+          && isValidId(debtId)
+          && existing().ownerId == request.auth.uid
+          && isSquadVaultOwner(squadId);
+      }
+    }
   }
 }

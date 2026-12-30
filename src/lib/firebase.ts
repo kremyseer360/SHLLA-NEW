@@ -1,34 +1,51 @@
 import { initializeApp } from 'firebase/app';
 import {
-  GoogleAuthProvider,
+  browserLocalPersistence,
+  createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
-  signInWithPopup,
+  setPersistence,
+  signInWithEmailAndPassword,
   signOut,
   type User,
 } from 'firebase/auth';
 import {
+  collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
+  getDocs,
   getFirestore,
+  limit,
   onSnapshot,
+  orderBy,
+  query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
+  where,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import type { ShillaAppState, UserAccount } from '../types/shilla';
+import type {
+  AccountAvatarId,
+  ArchiveRecord,
+  DebtItem,
+  ShillaAppState,
+} from '../types/shilla';
 import {
-  generateSquadShareCode,
-  hydrateStateFromSharedSquad,
-  hydrateStateFromSnapshot,
-  isValidSquadShareCode,
-  normalizeSquadShareCode,
-  sanitizeProfileForFirestore,
-  sanitizeSharedSquadForFirestore,
-  sanitizeSnapshotForFirestore,
-} from './firebaseSanitize';
+  decryptJsonWithKey,
+  deriveSquadCredentials,
+  encryptJsonWithKey,
+  formatSquadBadgeCode,
+  isValidEncryptedEnvelope,
+  sanitizeRecordDocId,
+  type EncryptedEnvelope,
+} from '../utils/squadCrypto';
+import { stripUndefined } from './firebaseSanitize';
+import type { ActiveSquadSession } from './squadSession';
 
 export enum OperationType {
   CREATE = 'create',
@@ -61,9 +78,9 @@ export const auth = getAuth(app);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const firebaseProjectId = firebaseConfig.projectId;
 export const firebaseDatabaseId = firebaseConfig.firestoreDatabaseId;
+export const firebaseAuthProvidersUrl = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`;
 
-const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+setPersistence(auth, browserLocalPersistence).catch(() => {});
 
 export function handleFirestoreError(
   error: unknown,
@@ -110,336 +127,633 @@ export function subscribeFirebaseAuth(cb: (user: User | null) => void): () => vo
   return onAuthStateChanged(auth, cb);
 }
 
-export async function signInWithGoogleCloud(): Promise<User> {
-  const cred = await signInWithPopup(auth, googleProvider);
-  return cred.user;
-}
-
-export async function signOutGoogleCloud(): Promise<void> {
+export async function signOutSquadCloud(): Promise<void> {
   await signOut(auth);
 }
 
-export interface LoadedCloudAccount {
-  profile: {
-    displayName: string;
-    handle: string;
-    avatar: UserAccount['avatar'];
-    syncCode: string;
-    updatedAtMs: number;
-  } | null;
-  state: ShillaAppState | null;
+export type SquadAuthErrorCode =
+  | 'provider_disabled'
+  | 'wrong_password'
+  | 'already_exists'
+  | 'not_found'
+  | 'weak_password'
+  | 'network'
+  | 'quota'
+  | 'unknown';
+
+export class SquadAuthError extends Error {
+  code: SquadAuthErrorCode;
+  constructor(code: SquadAuthErrorCode, message: string) {
+    super(message);
+    this.code = code;
+    this.name = 'SquadAuthError';
+  }
+}
+
+function mapFirebaseAuthCode(err: unknown): SquadAuthErrorCode {
+  const code =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+  const msg = err instanceof Error ? err.message : String(err);
+  if (
+    code === 'auth/operation-not-allowed' ||
+    code === 'auth/admin-restricted-operation' ||
+    msg.includes('OPERATION_NOT_ALLOWED')
+  ) {
+    return 'provider_disabled';
+  }
+  if (code === 'auth/email-already-in-use') return 'already_exists';
+  if (code === 'auth/user-not-found') return 'not_found';
+  if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') return 'wrong_password';
+  if (code === 'auth/weak-password') return 'weak_password';
+  if (code === 'auth/network-request-failed' || msg.toLowerCase().includes('offline')) return 'network';
+  if (isQuotaExceededMessage(err) || code === 'auth/too-many-requests') return 'quota';
+  return 'unknown';
 }
 
 /**
- * Quota-light one-time read (2 document gets max, zero polling / zero listeners).
+ * Decrypted live payload stored inside /squads/{squadId}.enc (compact — excludes archive & debts).
  */
-export async function loadCloudAccount(
-  user: User,
-  fallbackState: ShillaAppState,
-): Promise<LoadedCloudAccount> {
-  const uid = user.uid;
-  const profilePath = `users/${uid}`;
-  let profile: LoadedCloudAccount['profile'] = null;
+export interface EncryptedLiveSquadPayload {
+  squadName: string;
+  activeTable: 'table1' | 'table2';
+  theme: 'dark' | 'light';
+  palette: ShillaAppState['palette'];
+  tables: ShillaAppState['tables'];
+  challenges: ShillaAppState['challenges'];
+  champions: ShillaAppState['champions'];
+  draw: ShillaAppState['draw'];
+  tournament?: ShillaAppState['tournament'];
+}
+
+export function buildLiveSquadPayload(squadName: string, state: ShillaAppState): EncryptedLiveSquadPayload {
+  const championsEntries = Object.entries(state.champions || {}).slice(0, 64);
+  const champions: ShillaAppState['champions'] = {};
+  for (const [k, v] of championsEntries) {
+    champions[k.slice(0, 40)] = stripUndefined(v);
+  }
+  return stripUndefined({
+    squadName: squadName.trim().slice(0, 40) || 'شلة السهرة',
+    activeTable: state.activeTable === 'table2' ? 'table2' : 'table1',
+    theme: state.theme === 'light' ? 'light' : 'dark',
+    palette: state.palette,
+    tables: {
+      table1: state.tables.table1,
+      table2: state.tables.table2,
+    },
+    challenges: (state.challenges || []).slice(0, 40),
+    champions,
+    draw: {
+      pool: (state.draw?.pool || []).slice(0, 12),
+      lastSelected: (state.draw?.lastSelected || []).slice(0, 8),
+      lastReserve: (state.draw?.lastReserve || []).slice(0, 8),
+      lastTeams: state.draw?.lastTeams ?? null,
+      history: (state.draw?.history || []).slice(0, 20),
+    },
+    tournament: state.tournament ?? null,
+  });
+}
+
+export function applyLiveSquadPayload(
+  current: ShillaAppState,
+  payload: EncryptedLiveSquadPayload,
+): ShillaAppState {
+  return {
+    ...current,
+    activeTable: payload.activeTable === 'table2' ? 'table2' : 'table1',
+    theme: payload.theme === 'light' ? 'light' : 'dark',
+    palette: payload.palette || current.palette,
+    tables: {
+      table1: payload.tables?.table1 || current.tables.table1,
+      table2: payload.tables?.table2 || current.tables.table2,
+    },
+    challenges: Array.isArray(payload.challenges) ? payload.challenges : current.challenges,
+    champions: payload.champions && typeof payload.champions === 'object' ? payload.champions : current.champions,
+    draw: payload.draw && typeof payload.draw === 'object' ? payload.draw : current.draw,
+    tournament: payload.tournament !== undefined ? payload.tournament : current.tournament,
+    sync: {
+      ...current.sync,
+      squadName: payload.squadName || current.sync.squadName,
+    },
+  };
+}
+
+export interface SquadAuthResult {
+  session: ActiveSquadSession;
+  livePayload: EncryptedLiveSquadPayload | null;
+  archiveRecords: ArchiveRecord[];
+  debtRecords: DebtItem[];
+  archiveCount: number;
+  updatedBy: string;
+  providerDisabled?: boolean;
+}
+
+/**
+ * Creates a brand-new encrypted Squad Account using squad name + password.
+ * If Email/Password provider isn't yet toggled on in Firebase Console, cleanly returns
+ * a local encrypted session flagged with `providerDisabled: true` so the user is never blocked.
+ */
+export async function createSquadAccountCloud(params: {
+  squadName: string;
+  password: string;
+  displayName: string;
+  avatar: AccountAvatarId;
+  state: ShillaAppState;
+}): Promise<SquadAuthResult> {
+  const { squadName, password, displayName, avatar, state } = params;
+  const cleanDisplayName = (displayName.trim() || 'عضو الشلة').slice(0, 40);
+  const cleanSquadName = squadName.trim().slice(0, 40);
+  const creds = await deriveSquadCredentials(cleanSquadName, password);
+  const livePayload = buildLiveSquadPayload(cleanSquadName, state);
+  const encEnvelope = await encryptJsonWithKey(creds.vaultKey, livePayload);
+
   try {
-    const snap = await getDoc(doc(db, 'users', uid));
-    if (snap.exists()) {
-      const d = snap.data();
-      profile = {
-        displayName: String(d.displayName || user.displayName || 'لاعب شِلّة'),
-        handle: String(d.handle || ''),
-        avatar: (d.avatar || 'crown') as UserAccount['avatar'],
-        syncCode: String(d.syncCode || 'ACC-FB01'),
-        updatedAtMs:
-          d.updatedAt && typeof d.updatedAt.toMillis === 'function'
-            ? d.updatedAt.toMillis()
-            : Date.now(),
+    const cred = await createUserWithEmailAndPassword(auth, creds.authEmail, creds.authPass);
+    const uid = cred.user.uid;
+    const vaultPath = `squads/${creds.squadId}`;
+    try {
+      await setDoc(doc(db, 'squads', creds.squadId), {
+        ownerId: uid,
+        squadId: creds.squadId,
+        verifierHash: creds.verifierHash,
+        rev: 1,
+        updatedBy: cleanDisplayName,
+        appVersion: String(state.version || '17.0.0').slice(0, 20),
+        archiveCount: state.archive.length,
+        enc: encEnvelope,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (fsErr) {
+      handleFirestoreError(fsErr, OperationType.CREATE, vaultPath);
+    }
+
+    const session: ActiveSquadSession = {
+      squadId: creds.squadId,
+      squadName: cleanSquadName,
+      badgeCode: formatSquadBadgeCode(creds.squadId),
+      displayName: cleanDisplayName,
+      avatar,
+      verifierHash: creds.verifierHash,
+      vaultKeyB64: creds.vaultKeyB64,
+      vaultKey: creds.vaultKey,
+      mode: 'cloud',
+      providerDisabled: false,
+      lastSyncedAt: Date.now(),
+      rev: 1,
+      createdAt: Date.now(),
+    };
+
+    // Upload initial local archive & debts into unlimited subcollections (non-blocking best-effort)
+    if (state.archive.length > 0) {
+      syncArchiveBatchToCloud(session, state.archive).catch(() => {});
+    }
+    if (state.debts.length > 0) {
+      syncDebtsBatchToCloud(session, state.debts).catch(() => {});
+    }
+
+    return {
+      session,
+      livePayload,
+      archiveRecords: state.archive,
+      debtRecords: state.debts,
+      archiveCount: state.archive.length,
+      updatedBy: cleanDisplayName,
+    };
+  } catch (err) {
+    const code = mapFirebaseAuthCode(err);
+    if (code === 'provider_disabled') {
+      const localSession: ActiveSquadSession = {
+        squadId: creds.squadId,
+        squadName: cleanSquadName,
+        badgeCode: formatSquadBadgeCode(creds.squadId),
+        displayName: cleanDisplayName,
+        avatar,
+        verifierHash: creds.verifierHash,
+        vaultKeyB64: creds.vaultKeyB64,
+        vaultKey: creds.vaultKey,
+        mode: 'local',
+        providerDisabled: true,
+        lastSyncedAt: null,
+        rev: 1,
+        createdAt: Date.now(),
+      };
+      return {
+        session: localSession,
+        livePayload,
+        archiveRecords: state.archive,
+        debtRecords: state.debts,
+        archiveCount: state.archive.length,
+        updatedBy: cleanDisplayName,
+        providerDisabled: true,
       };
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, profilePath);
-  }
-
-  let state: ShillaAppState | null = null;
-  if (profile) {
-    const snapPath = `users/${uid}/snapshots/main`;
-    try {
-      const snapDoc = await getDoc(doc(db, 'users', uid, 'snapshots', 'main'));
-      if (snapDoc.exists()) {
-        state = hydrateStateFromSnapshot(fallbackState, snapDoc.data() as Record<string, unknown>);
-      }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.GET, snapPath);
+    if (code === 'already_exists') {
+      throw new SquadAuthError(
+        'already_exists',
+        'هذا الاسم محجوز لشلة ثانية! ادخل من تبويب «دخول شلة» بكلمة السر أو اختر اسماً آخر.',
+      );
     }
+    if (code === 'quota') {
+      throw new SquadAuthError('quota', 'تم تجاوز الحد المجاني اليومي مؤقتاً — حاول لاحقاً.');
+    }
+    if (code === 'network') {
+      throw new SquadAuthError('network', 'لا يوجد اتصال بالإنترنت — تأكد من الشبكة.');
+    }
+    throw new SquadAuthError('unknown', 'تعذر إنشاء حساب الشلة حالياً.');
   }
-
-  return { profile, state };
 }
 
 /**
- * Quota-light save: updates owner profile first (ensuring parent exists for Master Gate),
- * then writes the compact app snapshot without any audio blobs.
+ * Signs into an existing encrypted Squad Account using squad name + password,
+ * decrypts its live vault, and loads the first page of archive & debts.
  */
-export async function saveCloudAccount(
-  user: User,
-  account: UserAccount,
-  appState: ShillaAppState,
-): Promise<{ syncedAt: number }> {
-  const uid = user.uid;
-  const profilePath = `users/${uid}`;
-  const profilePayload = sanitizeProfileForFirestore({
-    ownerId: uid,
-    displayName: account.name || user.displayName || 'لاعب شِلّة',
-    handle: account.handle || (user.email ? user.email.split('@')[0] : ''),
-    avatar: account.avatar,
-    syncCode: account.syncCode,
-  });
-
-  try {
-    const existingProfile = await getDoc(doc(db, 'users', uid));
-    if (existingProfile.exists()) {
-      await setDoc(
-        doc(db, 'users', uid),
-        {
-          displayName: profilePayload.displayName,
-          handle: profilePayload.handle,
-          avatar: profilePayload.avatar,
-          syncCode: profilePayload.syncCode,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
-    } else {
-      await setDoc(doc(db, 'users', uid), {
-        ...profilePayload,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.WRITE,
-      profilePath,
-    );
-  }
-
-  const snapPath = `users/${uid}/snapshots/main`;
-  const snapshotPayload = sanitizeSnapshotForFirestore(uid, appState);
-  try {
-    const existingSnap = await getDoc(doc(db, 'users', uid, 'snapshots', 'main'));
-    if (existingSnap.exists()) {
-      const { ownerId: _ignore, ...updateFields } = snapshotPayload;
-      await setDoc(
-        doc(db, 'users', uid, 'snapshots', 'main'),
-        {
-          ...updateFields,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
-    } else {
-      await setDoc(doc(db, 'users', uid, 'snapshots', 'main'), {
-        ...snapshotPayload,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, snapPath);
-  }
-
-  return { syncedAt: Date.now() };
-}
-
-export interface SharedSquadInfo {
-  code: string;
+export async function signInSquadAccountCloud(params: {
   squadName: string;
-  ownerId: string;
-  memberCount: number;
-  updatedBy: string;
-  updatedAtMs: number;
-  state: ShillaAppState;
-}
+  password: string;
+  displayName: string;
+  avatar: AccountAvatarId;
+}): Promise<SquadAuthResult> {
+  const { squadName, password, displayName, avatar } = params;
+  const cleanDisplayName = (displayName.trim() || 'عضو الشلة').slice(0, 40);
+  const cleanSquadName = squadName.trim().slice(0, 40);
+  const creds = await deriveSquadCredentials(cleanSquadName, password);
 
-/**
- * Creates a new shareable squad room (or returns an existing one if reusing a code owned by the user).
- */
-export async function createSharedSquadRoom(
-  user: User,
-  displayName: string,
-  appState: ShillaAppState,
-  preferredCode?: string,
-): Promise<{ code: string; memberCount: number }> {
-  const candidate = preferredCode ? normalizeSquadShareCode(preferredCode) : '';
-  const code = isValidSquadShareCode(candidate) ? candidate : generateSquadShareCode();
-  const path = `sharedSquads/${code}`;
   try {
-    const ref = doc(db, 'sharedSquads', code);
-    const existing = await getDoc(ref);
-    if (existing.exists()) {
-      const d = existing.data();
-      const members = Array.isArray(d.memberUids) ? (d.memberUids as string[]) : [];
-      if (members.includes(user.uid)) {
-        const payload = sanitizeSharedSquadForFirestore(String(d.ownerId), members, displayName, appState);
-        await updateDoc(ref, {
-          squadName: payload.squadName,
-          updatedBy: payload.updatedBy,
-          appVersion: payload.appVersion,
-          activeTable: payload.activeTable,
-          tables: payload.tables,
-          challenges: payload.challenges,
-          champions: payload.champions,
-          archive: payload.archive,
-          debts: payload.debts,
-          draw: payload.draw,
+    const cred = await signInWithEmailAndPassword(auth, creds.authEmail, creds.authPass);
+    const uid = cred.user.uid;
+    const vaultPath = `squads/${creds.squadId}`;
+    let livePayload: EncryptedLiveSquadPayload | null = null;
+    let rev = 1;
+    let archiveCount = 0;
+    let updatedBy = cleanDisplayName;
+    let updatedAtMs = Date.now();
+
+    try {
+      const snap = await getDoc(doc(db, 'squads', creds.squadId));
+      if (snap.exists()) {
+        const d = snap.data() as Record<string, unknown>;
+        rev = typeof d.rev === 'number' && d.rev >= 1 ? d.rev : 1;
+        archiveCount = typeof d.archiveCount === 'number' ? d.archiveCount : 0;
+        updatedBy = String(d.updatedBy || 'عضو الشلة');
+        const ts = d.updatedAt as { toMillis?: () => number } | undefined;
+        updatedAtMs = ts?.toMillis ? ts.toMillis() : Date.now();
+        if (isValidEncryptedEnvelope(d.enc)) {
+          livePayload = await decryptJsonWithKey<EncryptedLiveSquadPayload>(creds.vaultKey, d.enc);
+        }
+      } else {
+        // Vault doc missing for an authenticated account — initialize gracefully
+        const emptyFallback = {
+          squadName: cleanSquadName,
+          activeTable: 'table1' as const,
+          theme: 'dark' as const,
+          palette: 'emerald' as const,
+        };
+        void emptyFallback;
+        await setDoc(doc(db, 'squads', creds.squadId), {
+          ownerId: uid,
+          squadId: creds.squadId,
+          verifierHash: creds.verifierHash,
+          rev: 1,
+          updatedBy: cleanDisplayName,
+          appVersion: '17.0.0',
+          archiveCount: 0,
+          enc: await encryptJsonWithKey(creds.vaultKey, { squadName: cleanSquadName }),
+          createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        return { code, memberCount: members.length };
       }
-      // Collision with another user's room — generate a fresh code
-      return createSharedSquadRoom(user, displayName, appState);
+    } catch (fsErr) {
+      handleFirestoreError(fsErr, OperationType.GET, vaultPath);
     }
 
-    const payload = sanitizeSharedSquadForFirestore(user.uid, [user.uid], displayName, appState);
-    await setDoc(ref, {
-      ...payload,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return { code, memberCount: 1 };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    const session: ActiveSquadSession = {
+      squadId: creds.squadId,
+      squadName: livePayload?.squadName || cleanSquadName,
+      badgeCode: formatSquadBadgeCode(creds.squadId),
+      displayName: cleanDisplayName,
+      avatar,
+      verifierHash: creds.verifierHash,
+      vaultKeyB64: creds.vaultKeyB64,
+      vaultKey: creds.vaultKey,
+      mode: 'cloud',
+      providerDisabled: false,
+      lastSyncedAt: updatedAtMs,
+      rev,
+      createdAt: Date.now(),
+    };
+
+    const [archivePage, debtsPage] = await Promise.all([
+      loadArchivePageCloud(session, 50).catch(() => ({ records: [] as ArchiveRecord[], lastDoc: null, hasMore: false })),
+      loadDebtsPageCloud(session, 50).catch(() => ({ debts: [] as DebtItem[], lastDoc: null, hasMore: false })),
+    ]);
+
+    return {
+      session,
+      livePayload,
+      archiveRecords: archivePage.records,
+      debtRecords: debtsPage.debts,
+      archiveCount,
+      updatedBy,
+    };
+  } catch (err) {
+    if (err instanceof SquadAuthError) throw err;
+    const code = mapFirebaseAuthCode(err);
+    if (code === 'provider_disabled') {
+      throw new SquadAuthError(
+        'provider_disabled',
+        'خدمة حسابات الشلة بالسحابة تحتاج تفعيل Email/Password مرة واحدة من لوحة Firebase.',
+      );
+    }
+    if (code === 'wrong_password' || code === 'not_found') {
+      throw new SquadAuthError(
+        code,
+        'اسم الشلة أو كلمة السر غير صحيحة — تأكد من الأحرف أو امسح رمز QR من جوال أحد أفراد الشلة.',
+      );
+    }
+    if (code === 'quota') {
+      throw new SquadAuthError('quota', 'تم تجاوز الحصة المجانية اليومية مؤقتاً — تتجدد غداً.');
+    }
+    if (code === 'network') {
+      throw new SquadAuthError('network', 'لا يوجد اتصال بالإنترنت — تأكد من الشبكة.');
+    }
+    throw new SquadAuthError('unknown', 'تعذر الدخول إلى حساب الشلة.');
   }
 }
 
 /**
- * Joins an existing shared squad room by exact share code and returns its latest state.
+ * Pushes compact AES-GCM encrypted live state to /squads/{squadId}.
  */
-export async function joinSharedSquadRoom(
-  user: User,
-  rawCode: string,
-  currentState: ShillaAppState,
-): Promise<SharedSquadInfo | null> {
-  const code = normalizeSquadShareCode(rawCode);
-  if (!isValidSquadShareCode(code)) {
-    throw new Error('كود الشلة غير صالح (مثال: SHL-7421AB)');
-  }
-  const path = `sharedSquads/${code}`;
-  try {
-    const ref = doc(db, 'sharedSquads', code);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) return null;
-    const d = snap.data() as Record<string, unknown>;
-    const members = Array.isArray(d.memberUids) ? (d.memberUids as string[]) : [];
-    let finalCount = members.length;
-    if (!members.includes(user.uid)) {
-      if (members.length >= 10) {
-        throw new Error('وصلت الشلة للحد الأقصى (10 أجهزة)');
-      }
-      const nextMembers = [...members, user.uid];
-      await updateDoc(ref, {
-        memberUids: nextMembers,
-        updatedAt: serverTimestamp(),
-      });
-      finalCount = nextMembers.length;
-    }
-    const updatedAtRaw = d.updatedAt as { toMillis?: () => number } | undefined;
-    return {
-      code,
-      squadName: String(d.squadName || 'شلة السهرة'),
-      ownerId: String(d.ownerId || ''),
-      memberCount: finalCount,
-      updatedBy: String(d.updatedBy || 'عضو الشلة'),
-      updatedAtMs: updatedAtRaw?.toMillis ? updatedAtRaw.toMillis() : Date.now(),
-      state: hydrateStateFromSharedSquad(currentState, d),
-    };
-  } catch (error) {
-    if (error instanceof Error && (error.message.includes('كود الشلة') || error.message.includes('الحد الأقصى'))) {
-      throw error;
-    }
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
+export async function pushEncryptedSquadLiveState(
+  session: ActiveSquadSession,
+  state: ShillaAppState,
+  nextRev: number,
+  archiveCount?: number,
+): Promise<{ rev: number; updatedAtMs: number }> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Not signed into squad cloud account');
+  const path = `squads/${session.squadId}`;
+  const livePayload = buildLiveSquadPayload(session.squadName, state);
+  const enc = await encryptJsonWithKey(session.vaultKey, livePayload);
 
-export async function pushSharedSquadState(
-  user: User,
-  code: string,
-  displayName: string,
-  appState: ShillaAppState,
-): Promise<void> {
-  const cleanCode = normalizeSquadShareCode(code);
-  if (!isValidSquadShareCode(cleanCode)) return;
-  const path = `sharedSquads/${cleanCode}`;
   try {
-    const payload = sanitizeSharedSquadForFirestore(user.uid, [user.uid], displayName, appState);
-    await updateDoc(doc(db, 'sharedSquads', cleanCode), {
-      squadName: payload.squadName,
-      updatedBy: payload.updatedBy,
-      appVersion: payload.appVersion,
-      activeTable: payload.activeTable,
-      tables: payload.tables,
-      challenges: payload.challenges,
-      champions: payload.champions,
-      archive: payload.archive,
-      debts: payload.debts,
-      draw: payload.draw,
+    await updateDoc(doc(db, 'squads', session.squadId), {
+      rev: nextRev,
+      updatedBy: (session.displayName || 'عضو الشلة').slice(0, 40),
+      appVersion: String(state.version || '17.0.0').slice(0, 20),
+      archiveCount: Math.max(0, Math.floor(archiveCount ?? state.archive.length)),
+      enc,
       updatedAt: serverTimestamp(),
     });
+    return { rev: nextRev, updatedAtMs: Date.now() };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
-export async function leaveSharedSquadRoom(user: User, code: string): Promise<void> {
-  const cleanCode = normalizeSquadShareCode(code);
-  if (!isValidSquadShareCode(cleanCode)) return;
-  const path = `sharedSquads/${cleanCode}`;
-  try {
-    const ref = doc(db, 'sharedSquads', cleanCode);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) return;
-    const d = snap.data() as Record<string, unknown>;
-    if (String(d.ownerId) === user.uid) return; // Owner stays owner; just disconnect locally
-    const members = Array.isArray(d.memberUids) ? (d.memberUids as string[]) : [];
-    const nextMembers = members.filter((uid) => uid !== user.uid);
-    if (nextMembers.length !== members.length) {
-      await updateDoc(ref, {
-        memberUids: nextMembers,
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export function subscribeSharedSquad(
-  code: string,
-  onData: (raw: Record<string, unknown>, meta: { memberCount: number; updatedBy: string; squadName: string; ownerId: string; updatedAtMs: number }) => void,
+/**
+ * Subscribes to the SINGLE live vault document (/squads/{squadId}).
+ * Low quota cost: 1 read per real-time update across the squad.
+ */
+export function subscribeEncryptedSquadLiveState(
+  session: ActiveSquadSession,
+  onData: (
+    payload: EncryptedLiveSquadPayload,
+    meta: { rev: number; updatedBy: string; archiveCount: number; updatedAtMs: number },
+  ) => void,
   onError: (err: unknown) => void,
 ): () => void {
-  const cleanCode = normalizeSquadShareCode(code);
-  if (!isValidSquadShareCode(cleanCode)) return () => {};
-  const path = `sharedSquads/${cleanCode}`;
+  const path = `squads/${session.squadId}`;
   return onSnapshot(
-    doc(db, 'sharedSquads', cleanCode),
-    (snap) => {
+    doc(db, 'squads', session.squadId),
+    async (snap) => {
       if (!snap.exists()) return;
       const d = snap.data() as Record<string, unknown>;
-      const members = Array.isArray(d.memberUids) ? d.memberUids : [];
-      const updatedAtRaw = d.updatedAt as { toMillis?: () => number } | undefined;
-      onData(d, {
-        memberCount: members.length,
+      if (!isValidEncryptedEnvelope(d.enc)) return;
+      const decrypted = await decryptJsonWithKey<EncryptedLiveSquadPayload>(session.vaultKey, d.enc);
+      if (!decrypted || !decrypted.tables) return;
+      const ts = d.updatedAt as { toMillis?: () => number } | undefined;
+      onData(decrypted, {
+        rev: typeof d.rev === 'number' && d.rev >= 1 ? d.rev : 1,
         updatedBy: String(d.updatedBy || 'عضو الشلة'),
-        squadName: String(d.squadName || 'شلة السهرة'),
-        ownerId: String(d.ownerId || ''),
-        updatedAtMs: updatedAtRaw?.toMillis ? updatedAtRaw.toMillis() : Date.now(),
+        archiveCount: typeof d.archiveCount === 'number' ? d.archiveCount : 0,
+        updatedAtMs: ts?.toMillis ? ts.toMillis() : Date.now(),
       });
     },
     (err) => {
-      console.error('SharedSquad listener error:', path, err);
+      console.error('Squad vault listener error:', path, err);
       onError(err);
     },
   );
 }
 
+/* =====================================================================
+   Unlimited Encrypted Subcollections: /archive & /debts (Paginated)
+   ===================================================================== */
+
+export async function saveArchiveRecordCloud(
+  session: ActiveSquadSession,
+  record: ArchiveRecord,
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  const recordId = sanitizeRecordDocId(record.id, 'arch');
+  const path = `squads/${session.squadId}/archive/${recordId}`;
+  const enc: EncryptedEnvelope = await encryptJsonWithKey(session.vaultKey, stripUndefined(record));
+  const createdAtMs = typeof record.date === 'number' && record.date >= 0 ? Math.floor(record.date) : Date.now();
+  try {
+    const ref = doc(db, 'squads', session.squadId, 'archive', recordId);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        createdAtMs,
+        enc,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ownerId: uid,
+        recordId,
+        createdAtMs,
+        enc,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteArchiveRecordCloud(
+  session: ActiveSquadSession,
+  recordIdRaw: string,
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  const recordId = sanitizeRecordDocId(recordIdRaw, 'arch');
+  const path = `squads/${session.squadId}/archive/${recordId}`;
+  try {
+    await deleteDoc(doc(db, 'squads', session.squadId, 'archive', recordId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function loadArchivePageCloud(
+  session: ActiveSquadSession,
+  pageSize = 30,
+  cursor?: QueryDocumentSnapshot | null,
+): Promise<{ records: ArchiveRecord[]; lastDoc: QueryDocumentSnapshot | null; hasMore: boolean }> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return { records: [], lastDoc: null, hasMore: false };
+  const path = `squads/${session.squadId}/archive`;
+  try {
+    const colRef = collection(db, 'squads', session.squadId, 'archive');
+    const q = cursor
+      ? query(
+          colRef,
+          where('ownerId', '==', uid),
+          orderBy('createdAtMs', 'desc'),
+          startAfter(cursor),
+          limit(pageSize),
+        )
+      : query(
+          colRef,
+          where('ownerId', '==', uid),
+          orderBy('createdAtMs', 'desc'),
+          limit(pageSize),
+        );
+    const snap = await getDocs(q);
+    const records: ArchiveRecord[] = [];
+    for (const d of snap.docs) {
+      const data = d.data() as Record<string, unknown>;
+      if (!isValidEncryptedEnvelope(data.enc)) continue;
+      const rec = await decryptJsonWithKey<ArchiveRecord>(session.vaultKey, data.enc);
+      if (rec && rec.id) records.push(rec);
+    }
+    const lastDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+    return { records, lastDoc, hasMore: snap.docs.length === pageSize };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function syncArchiveBatchToCloud(
+  session: ActiveSquadSession,
+  records: ArchiveRecord[],
+): Promise<number> {
+  let uploaded = 0;
+  for (const rec of records.slice(0, 60)) {
+    try {
+      await saveArchiveRecordCloud(session, rec);
+      uploaded += 1;
+    } catch {
+      break;
+    }
+  }
+  return uploaded;
+}
+
+export async function saveDebtRecordCloud(
+  session: ActiveSquadSession,
+  debt: DebtItem,
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  const debtId = sanitizeRecordDocId(debt.id, 'debt');
+  const path = `squads/${session.squadId}/debts/${debtId}`;
+  const enc: EncryptedEnvelope = await encryptJsonWithKey(session.vaultKey, stripUndefined(debt));
+  const createdAtMs = typeof debt.createdAt === 'number' && debt.createdAt >= 0 ? Math.floor(debt.createdAt) : Date.now();
+  try {
+    const ref = doc(db, 'squads', session.squadId, 'debts', debtId);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        createdAtMs,
+        enc,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ownerId: uid,
+        debtId,
+        createdAtMs,
+        enc,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteDebtRecordCloud(
+  session: ActiveSquadSession,
+  debtIdRaw: string,
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  const debtId = sanitizeRecordDocId(debtIdRaw, 'debt');
+  const path = `squads/${session.squadId}/debts/${debtId}`;
+  try {
+    await deleteDoc(doc(db, 'squads', session.squadId, 'debts', debtId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function loadDebtsPageCloud(
+  session: ActiveSquadSession,
+  pageSize = 50,
+  cursor?: QueryDocumentSnapshot | null,
+): Promise<{ debts: DebtItem[]; lastDoc: QueryDocumentSnapshot | null; hasMore: boolean }> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return { debts: [], lastDoc: null, hasMore: false };
+  const path = `squads/${session.squadId}/debts`;
+  try {
+    const colRef = collection(db, 'squads', session.squadId, 'debts');
+    const q = cursor
+      ? query(
+          colRef,
+          where('ownerId', '==', uid),
+          orderBy('createdAtMs', 'desc'),
+          startAfter(cursor),
+          limit(pageSize),
+        )
+      : query(
+          colRef,
+          where('ownerId', '==', uid),
+          orderBy('createdAtMs', 'desc'),
+          limit(pageSize),
+        );
+    const snap = await getDocs(q);
+    const debts: DebtItem[] = [];
+    for (const d of snap.docs) {
+      const data = d.data() as Record<string, unknown>;
+      if (!isValidEncryptedEnvelope(data.enc)) continue;
+      const item = await decryptJsonWithKey<DebtItem>(session.vaultKey, data.enc);
+      if (item && item.id) debts.push(item);
+    }
+    const lastDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+    return { debts, lastDoc, hasMore: snap.docs.length === pageSize };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function syncDebtsBatchToCloud(
+  session: ActiveSquadSession,
+  debts: DebtItem[],
+): Promise<number> {
+  let uploaded = 0;
+  for (const debt of debts.slice(0, 60)) {
+    try {
+      await saveDebtRecordCloud(session, debt);
+      uploaded += 1;
+    } catch {
+      break;
+    }
+  }
+  return uploaded;
+}

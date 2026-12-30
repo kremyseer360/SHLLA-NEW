@@ -18,20 +18,35 @@ import { AccountModal } from './components/AccountModal';
 import { FloatingMusicDock } from './components/FloatingMusicDock';
 import { Syrian41View } from './components/Syrian41View';
 import { TrixView } from './components/TrixView';
+import { TournamentView } from './components/TournamentView';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
-  pushSharedSquadState,
-  saveCloudAccount,
+  applyLiveSquadPayload,
+  buildLiveSquadPayload,
+  deleteArchiveRecordCloud,
+  deleteDebtRecordCloud,
+  pushEncryptedSquadLiveState,
+  saveArchiveRecordCloud,
+  saveDebtRecordCloud,
+  subscribeEncryptedSquadLiveState,
   subscribeFirebaseAuth,
-  subscribeSharedSquad,
   testConnection,
 } from './lib/firebase';
 import {
-  computeStateSyncFingerprint,
-  hydrateStateFromSharedSquad,
-  normalizeSquadShareCode,
-} from './lib/firebaseSanitize';
-import type { SharedSquadMeta } from './components/AccountModal';
+  hydrateActiveSquadSession,
+  loadLocalEncryptedVault,
+  loadPersistedSquadSession,
+  saveLocalEncryptedVault,
+  savePersistedSquadSession,
+  type ActiveSquadSession,
+} from './lib/squadSession';
+import {
+  computeLiveFingerprint,
+  decryptJsonWithKey,
+  encryptJsonWithKey,
+  parseSquadInviteInput,
+  type SquadInvitePayload,
+} from './utils/squadCrypto';
 import type {
   AppView,
   ArchiveRecord,
@@ -44,9 +59,7 @@ import type {
   UserAccount,
 } from './types/shilla';
 import {
-  deleteAccountStateSnapshot,
   loadAccountsStore,
-  loadAccountStateSnapshot,
   saveAccountsStore,
   saveAccountStateSnapshot,
   type AccountsStore,
@@ -82,22 +95,18 @@ export default function App() {
   const activeAccount: UserAccount | null =
     accountsStore.accounts.find((a) => a.id === accountsStore.activeAccountId) || null;
 
-  // Runtime helpers
+  // Encrypted Squad Account runtime state
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [squadSession, setSquadSession] = useState<ActiveSquadSession | null>(null);
   const [autoSyncState, setAutoSyncState] = useState<'idle' | 'saving' | 'synced' | 'error'>('idle');
   const [lastAutoSyncAt, setLastAutoSyncAt] = useState<number | null>(null);
-  const [sharedSquad, setSharedSquad] = useState<SharedSquadMeta | null>(() => {
-    try {
-      const raw = localStorage.getItem('shilla_plus_shared_squad_v1');
-      return raw ? (JSON.parse(raw) as SharedSquadMeta) : null;
-    } catch {
-      return null;
-    }
-  });
-  const [initialJoinCode, setInitialJoinCode] = useState('');
+  const [lastUpdatedBy, setLastUpdatedBy] = useState('');
+  const [cloudArchiveCount, setCloudArchiveCount] = useState(0);
+  const [initialInvite, setInitialInvite] = useState<SquadInvitePayload | null>(null);
   const lastCloudFingerprintRef = useRef<string>('');
   const skipNextAutoPushRef = useRef<boolean>(false);
+  const squadRevRef = useRef<number>(1);
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [syncStatus, setSyncStatus] = useState<'connecting' | 'connected' | 'offline'>('offline');
@@ -115,6 +124,24 @@ export default function App() {
       setFirebaseUser(user);
       setAuthReady(true);
     });
+    // Restore unlocked encrypted squad session across page reloads (no raw password stored!)
+    const persisted = loadPersistedSquadSession();
+    if (persisted) {
+      hydrateActiveSquadSession(persisted).then(async (hydrated) => {
+        if (!hydrated) return;
+        squadRevRef.current = hydrated.rev || 1;
+        setSquadSession(hydrated);
+        if (hydrated.mode === 'local') {
+          const enc = loadLocalEncryptedVault(hydrated.squadId);
+          if (enc) {
+            const dec = await decryptJsonWithKey<ReturnType<typeof buildLiveSquadPayload>>(hydrated.vaultKey, enc);
+            if (dec && dec.tables) {
+              setState((prev) => applyLiveSquadPayload(prev, dec));
+            }
+          }
+        }
+      });
+    }
     return unsub;
   }, []);
 
@@ -138,19 +165,17 @@ export default function App() {
     return () => document.removeEventListener('click', onGlobalClick, false);
   }, []);
 
-  // Read ?join=SHL-XXXX share link once on boot
+  // Read #shilla_invite=... QR invite fragment once on boot (never leaks secrets in server query logs)
   useEffect(() => {
     try {
-      const params = new URLSearchParams(window.location.search);
-      const join = params.get('join');
-      if (join) {
-        const cleaned = normalizeSquadShareCode(join);
-        if (cleaned) {
-          setInitialJoinCode(cleaned);
-          setAccountOpen(true);
-        }
+      const hash = window.location.hash || '';
+      const parsed = parseSquadInviteInput(hash);
+      if (parsed) {
+        setInitialInvite(parsed);
+        setAccountOpen(true);
+        const params = new URLSearchParams(window.location.search);
         params.delete('join');
-        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`;
+        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
         window.history.replaceState({}, '', nextUrl);
       }
     } catch {
@@ -158,57 +183,70 @@ export default function App() {
     }
   }, []);
 
-  // Persist shared squad metadata locally
+  // Persist squad session metadata (without raw password)
   useEffect(() => {
-    try {
-      if (sharedSquad) {
-        localStorage.setItem('shilla_plus_shared_squad_v1', JSON.stringify(sharedSquad));
-      } else {
-        localStorage.removeItem('shilla_plus_shared_squad_v1');
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }, [sharedSquad]);
+    savePersistedSquadSession(squadSession);
+  }, [squadSession]);
 
-  // Live listener when connected to a shared Firebase squad room
+  // Single live listener on the compact encrypted /squads/{squadId} document
   useEffect(() => {
-    if (!authReady || !firebaseUser || !sharedSquad?.code) return;
-    return subscribeSharedSquad(
-      sharedSquad.code,
-      (raw, meta) => {
-        setSharedSquad((prev) =>
-          prev && prev.code === sharedSquad.code
-            ? {
-                ...prev,
-                squadName: meta.squadName,
-                memberCount: meta.memberCount,
-                updatedBy: meta.updatedBy,
-                updatedAtMs: meta.updatedAtMs,
-              }
-            : prev,
-        );
+    if (!authReady || !firebaseUser || !squadSession || squadSession.mode !== 'cloud') return;
+    return subscribeEncryptedSquadLiveState(
+      squadSession,
+      (payload, meta) => {
+        squadRevRef.current = Math.max(squadRevRef.current, meta.rev);
+        setLastUpdatedBy(meta.updatedBy);
+        setCloudArchiveCount((prev) => Math.max(prev, meta.archiveCount));
+        setLastAutoSyncAt(meta.updatedAtMs);
+        setAutoSyncState('synced');
         setState((prev) => {
-          const next = hydrateStateFromSharedSquad(prev, raw);
-          const fp = computeStateSyncFingerprint(next);
-          if (fp === computeStateSyncFingerprint(prev)) return prev;
-          lastCloudFingerprintRef.current = fp;
+          const next = applyLiveSquadPayload(prev, payload);
+          const nextFp = computeLiveFingerprint({
+            squadName: payload.squadName || squadSession.squadName,
+            activeTable: next.activeTable,
+            tables: next.tables,
+            challenges: next.challenges,
+            champions: next.champions,
+            draw: next.draw,
+            tournament: next.tournament,
+          });
+          const prevFp = computeLiveFingerprint({
+            squadName: prev.sync.squadName || squadSession.squadName,
+            activeTable: prev.activeTable,
+            tables: prev.tables,
+            challenges: prev.challenges,
+            champions: prev.champions,
+            draw: prev.draw,
+            tournament: prev.tournament,
+          });
+          if (nextFp === prevFp) return prev;
+          lastCloudFingerprintRef.current = nextFp;
           skipNextAutoPushRef.current = true;
           return next;
         });
-        setLastAutoSyncAt(meta.updatedAtMs);
-        setAutoSyncState('synced');
       },
       () => {
         setAutoSyncState('error');
       },
     );
-  }, [authReady, firebaseUser, sharedSquad?.code]);
+  }, [authReady, firebaseUser, squadSession]);
 
-  // Automatic debounced Firebase sync (2.5s, skips no-ops & remote echoes)
+  // Automatic debounced encrypted sync (2s, skips no-ops, remote echoes, and viewer-locked devices)
   useEffect(() => {
-    if (!authReady || !firebaseUser) return;
-    const fp = computeStateSyncFingerprint(state);
+    if (!squadSession) return;
+    const fp = computeLiveFingerprint({
+      squadName: squadSession.squadName,
+      activeTable: state.activeTable,
+      tables: state.tables,
+      challenges: state.challenges,
+      champions: state.champions,
+      draw: state.draw,
+      tournament: state.tournament,
+    });
+    if (squadSession.role === 'viewer') {
+      lastCloudFingerprintRef.current = fp;
+      return;
+    }
     if (!lastCloudFingerprintRef.current) {
       lastCloudFingerprintRef.current = fp;
       return;
@@ -221,33 +259,45 @@ export default function App() {
     if (fp === lastCloudFingerprintRef.current) return;
 
     const timer = setTimeout(async () => {
+      // Always keep an encrypted local copy on disk so nothing is ever lost offline
+      try {
+        const payload = buildLiveSquadPayload(squadSession.squadName, state);
+        const enc = await encryptJsonWithKey(squadSession.vaultKey, payload);
+        saveLocalEncryptedVault(squadSession.squadId, enc);
+      } catch {
+        // ignore local encryption error
+      }
+
+      if (squadSession.mode !== 'cloud' || !authReady || !firebaseUser) {
+        lastCloudFingerprintRef.current = fp;
+        return;
+      }
+
       setAutoSyncState('saving');
       try {
-        const displayName = activeAccount?.name || firebaseUser.displayName || 'لاعب شِلّة';
-        const acc = activeAccount || {
-          id: `fb_${firebaseUser.uid}`,
-          name: displayName,
-          handle: firebaseUser.email ? firebaseUser.email.split('@')[0] : '',
-          avatar: 'crown' as const,
-          syncCode: 'ACC-SHL1',
-          syncPass: '',
-          createdAt: Date.now(),
-          lastSyncedAt: null,
-        };
-        if (sharedSquad?.code) {
-          await pushSharedSquadState(firebaseUser, sharedSquad.code, displayName, state);
-        } else {
-          await saveCloudAccount(firebaseUser, acc, state);
-        }
+        const nextRev = squadRevRef.current + 1;
+        const res = await pushEncryptedSquadLiveState(
+          squadSession,
+          state,
+          nextRev,
+          Math.max(cloudArchiveCount, state.archive.length),
+        );
+        squadRevRef.current = res.rev;
         lastCloudFingerprintRef.current = fp;
-        setLastAutoSyncAt(Date.now());
+        setLastAutoSyncAt(res.updatedAtMs);
+        setLastUpdatedBy(squadSession.displayName);
         setAutoSyncState('synced');
+        setSquadSession((prev) =>
+          prev && prev.squadId === squadSession.squadId
+            ? { ...prev, rev: res.rev, lastSyncedAt: res.updatedAtMs }
+            : prev,
+        );
       } catch {
         setAutoSyncState('error');
       }
-    }, 2500);
+    }, 2000);
     return () => clearTimeout(timer);
-  }, [state, authReady, firebaseUser, sharedSquad?.code, activeAccount]);
+  }, [state, authReady, firebaseUser, squadSession, cloudArchiveCount]);
 
   const mergeRemoteSnaps = useCallback((incoming: RemoteRoomSnapshot[]) => {
     setRemoteSnaps((prev) => {
@@ -426,9 +476,20 @@ export default function App() {
     }
   };
 
+  const isViewer = squadSession?.role === 'viewer';
+
+  const guardEditable = useCallback((): boolean => {
+    if (isViewer) {
+      showToast('وضع المشاهد فقط — التعديل مقفل', 'info');
+      return false;
+    }
+    return true;
+  }, [isViewer, showToast]);
+
   const activeTable: TableState = state.tables[state.activeTable];
 
   const updateActiveTable = (updater: (tbl: TableState) => TableState) => {
+    if (!guardEditable()) return;
     setState((prev) => ({
       ...prev,
       tables: {
@@ -442,6 +503,7 @@ export default function App() {
     id: 'ch_sheikh' | 'ch_clean' | 'ch_trix1' | 'ch_sy45',
     playerName: string
   ) => {
+    if (!guardEditable()) return;
     setState((prev) => {
       const nextChamps = { ...prev.champions };
       const cur = nextChamps[playerName] || { wins: 0, sheikhs: 0, trixFirst: 0, cleans: 0, sy45: 0 };
@@ -459,6 +521,7 @@ export default function App() {
   };
 
   const archiveGame = (game: GameKey) => {
+    if (!guardEditable()) return;
     const tbl = activeTable;
     let participants: string[] = [...tbl.players];
     let scores: number[] = [];
@@ -531,6 +594,11 @@ export default function App() {
         champions: nextChamps,
       };
     });
+    if (squadSession && squadSession.mode === 'cloud' && firebaseUser) {
+      saveArchiveRecordCloud(squadSession, record)
+        .then(() => setCloudArchiveCount((c) => c + 1))
+        .catch(() => {});
+    }
     showToast('تمت أرشفة المباراة بنجاح', 'ok');
   };
 
@@ -762,9 +830,25 @@ export default function App() {
         }
         syncStatus={syncStatus}
         squadName={state.sync.squadName}
-        activeAccount={activeAccount}
+        activeAccount={
+          squadSession
+            ? {
+                id: squadSession.squadId,
+                name: squadSession.squadName,
+                handle: squadSession.displayName,
+                avatar: squadSession.avatar,
+                syncCode: squadSession.badgeCode,
+                syncPass: '',
+                createdAt: squadSession.createdAt,
+                lastSyncedAt: squadSession.lastSyncedAt,
+              }
+            : activeAccount
+        }
         onOpenAccount={() => setAccountOpen(true)}
-        onOpenNames={() => setNamesOpen(true)}
+        onOpenNames={() => {
+          if (!guardEditable()) return;
+          setNamesOpen(true);
+        }}
         onOpenCalc={() => setCalcOpen(true)}
         onOpenMusic={() => setMusicOpen(true)}
         isMusicPlaying={isMusicPlaying}
@@ -780,13 +864,22 @@ export default function App() {
             return { ...prev, sfxEnabled: next };
           })
         }
+        isViewer={isViewer}
+        onUnlockViewer={() => {
+          setSquadSession((prev) => (prev ? { ...prev, role: 'editor' } : prev));
+          playSfx('tap', state.sfxEnabled);
+          showToast('تم فتح التعديل على هذا الجهاز', 'ok');
+        }}
       >
         {view === 'home' && (
           <HomeLounge
             state={state}
             table={activeTable}
             onNavigate={setView}
-            onOpenNames={() => setNamesOpen(true)}
+            onOpenNames={() => {
+              if (!guardEditable()) return;
+              setNamesOpen(true);
+            }}
             onOpenCalc={() => setCalcOpen(true)}
           />
         )}
@@ -797,8 +890,22 @@ export default function App() {
             teams={activeTable.teams}
             state={activeTable.trix}
             onUpdate={(trix) => updateActiveTable((tbl) => ({ ...tbl, trix }))}
-            onOpenOrderModal={() => setOrderOpen(true)}
-            onOpenAdjust={(playerIdx) => setAdjustTarget({ game: 'trix', playerIdx })}
+            onOpenOrderModal={() => {
+              if (!guardEditable()) return;
+              const lockedCount = Object.values(activeTable.trix.lockedContracts).reduce(
+                (sum, arr) => sum + arr.length,
+                0,
+              );
+              if (activeTable.trix.history.length > 0 || lockedCount > 0) {
+                showToast('ترتيب 7♥️ مقفل بعد تسجيل أول جولة', 'info');
+                return;
+              }
+              setOrderOpen(true);
+            }}
+            onOpenAdjust={(playerIdx) => {
+              if (!guardEditable()) return;
+              setAdjustTarget({ game: 'trix', playerIdx });
+            }}
             onArchive={() => archiveGame('trix')}
             onShare={() => shareGameCard('trix')}
             onChallengeEvent={recordChallengeEvent}
@@ -813,7 +920,10 @@ export default function App() {
             teams={activeTable.teams}
             state={activeTable.complex}
             onUpdate={(complex) => updateActiveTable((tbl) => ({ ...tbl, complex }))}
-            onOpenAdjust={(playerIdx) => setAdjustTarget({ game: 'complex', playerIdx })}
+            onOpenAdjust={(playerIdx) => {
+              if (!guardEditable()) return;
+              setAdjustTarget({ game: 'complex', playerIdx });
+            }}
             onArchive={() => archiveGame('complex')}
             onShare={() => shareGameCard('complex')}
             onChallengeEvent={recordChallengeEvent}
@@ -828,7 +938,10 @@ export default function App() {
             teams={activeTable.teams}
             state={activeTable.syrian}
             onUpdate={(syrian) => updateActiveTable((tbl) => ({ ...tbl, syrian }))}
-            onOpenAdjust={(playerIdx) => setAdjustTarget({ game: 'syrian', playerIdx })}
+            onOpenAdjust={(playerIdx) => {
+              if (!guardEditable()) return;
+              setAdjustTarget({ game: 'syrian', playerIdx });
+            }}
             onArchive={() => archiveGame('syrian')}
             onShare={() => shareGameCard('syrian')}
             onChallengeEvent={recordChallengeEvent}
@@ -850,12 +963,28 @@ export default function App() {
           />
         )}
 
+        {view === 'tournament' && (
+          <TournamentView
+            tournament={state.tournament}
+            defaultPlayers={activeTable.players}
+            defaultTeams={activeTable.teams}
+            isViewer={isViewer}
+            sfxEnabled={state.sfxEnabled}
+            onUpdate={(tournament) => {
+              if (!guardEditable()) return;
+              setState((prev) => ({ ...prev, tournament }));
+            }}
+            onToast={showToast}
+          />
+        )}
+
         {view === 'challenges' && (
           <ChallengesView
             players={activeTable.players}
             challenges={state.challenges}
             champions={state.champions}
-            onToggleDone={(id, winner) =>
+            onToggleDone={(id, winner) => {
+              if (!guardEditable()) return;
               setState((prev) => ({
                 ...prev,
                 challenges: prev.challenges.map((c) =>
@@ -868,9 +997,10 @@ export default function App() {
                       }
                     : c
                 ),
-              }))
-            }
+              }));
+            }}
             onAddChallenge={(item) => {
+              if (!guardEditable()) return;
               setState((prev) => ({
                 ...prev,
                 challenges: [
@@ -888,20 +1018,25 @@ export default function App() {
               }));
               showToast('تمت إضافة التحدي بنجاح', 'ok');
             }}
-            onDeleteChallenge={(id) =>
+            onDeleteChallenge={(id) => {
+              if (!guardEditable()) return;
               setState((prev) => ({
                 ...prev,
                 challenges: prev.challenges.filter((c) => c.id !== id),
-              }))
-            }
+              }));
+            }}
           />
         )}
 
         {view === 'draw' && (
           <DrawView
             draw={state.draw}
-            onUpdateDraw={(draw) => setState((prev) => ({ ...prev, draw }))}
+            onUpdateDraw={(draw) => {
+              if (!guardEditable()) return;
+              setState((prev) => ({ ...prev, draw }));
+            }}
             onApplyToTable={(slot, players) => {
+              if (!guardEditable()) return;
               setState((prev) => ({
                 ...prev,
                 activeTable: slot,
@@ -988,9 +1123,13 @@ export default function App() {
                 return { ...prev, sfxEnabled: next };
               })
             }
-            onDeleteArchive={(id) =>
-              setState((prev) => ({ ...prev, archive: prev.archive.filter((a) => a.id !== id) }))
-            }
+            onDeleteArchive={(id) => {
+              if (!guardEditable()) return;
+              setState((prev) => ({ ...prev, archive: prev.archive.filter((a) => a.id !== id) }));
+              if (squadSession && squadSession.mode === 'cloud' && firebaseUser) {
+                deleteArchiveRecordCloud(squadSession, id).catch(() => {});
+              }
+            }}
             onShareArchiveRecord={async (rec) => {
               const standings = computeStandings(rec.scores);
               const dataUrl = await generateResultsCardDataUrl({
@@ -1007,31 +1146,43 @@ export default function App() {
               if (dataUrl) setPreview({ dataUrl, title: rec.title });
             }}
             onAddDebt={(debt) => {
+              if (!guardEditable()) return;
+              const newDebt = { ...debt, id: `dbt_${Date.now()}`, createdAt: Date.now(), settled: false };
               setState((prev) => ({
                 ...prev,
-                debts: [
-                  { ...debt, id: `dbt_${Date.now()}`, createdAt: Date.now(), settled: false },
-                  ...prev.debts,
-                ],
+                debts: [newDebt, ...prev.debts],
               }));
+              if (squadSession && squadSession.mode === 'cloud' && firebaseUser) {
+                saveDebtRecordCloud(squadSession, newDebt).catch(() => {});
+              }
               showToast('تمت إضافة العزيمة إلى السجل', 'ok');
             }}
-            onToggleDebt={(id) =>
-              setState((prev) => ({
-                ...prev,
-                debts: prev.debts.map((d) => (d.id === id ? { ...d, settled: !d.settled } : d)),
-              }))
-            }
-            onDeleteDebt={(id) =>
-              setState((prev) => ({ ...prev, debts: prev.debts.filter((d) => d.id !== id) }))
-            }
-            onImportBackup={(data) =>
+            onToggleDebt={(id) => {
+              if (!guardEditable()) return;
+              setState((prev) => {
+                const nextDebts = prev.debts.map((d) => (d.id === id ? { ...d, settled: !d.settled } : d));
+                const changed = nextDebts.find((d) => d.id === id);
+                if (changed && squadSession && squadSession.mode === 'cloud' && firebaseUser) {
+                  saveDebtRecordCloud(squadSession, changed).catch(() => {});
+                }
+                return { ...prev, debts: nextDebts };
+              });
+            }}
+            onDeleteDebt={(id) => {
+              if (!guardEditable()) return;
+              setState((prev) => ({ ...prev, debts: prev.debts.filter((d) => d.id !== id) }));
+              if (squadSession && squadSession.mode === 'cloud' && firebaseUser) {
+                deleteDebtRecordCloud(squadSession, id).catch(() => {});
+              }
+            }}
+            onImportBackup={(data) => {
+              if (!guardEditable()) return;
               setState((prev) => ({
                 ...prev,
                 ...data,
                 tables: data.tables ? { ...prev.tables, ...data.tables } : prev.tables,
-              }))
-            }
+              }));
+            }}
             onToast={showToast}
           />
         )}
@@ -1083,6 +1234,14 @@ export default function App() {
         players={activeTable.players}
         order={activeTable.trix.kingdomOrder}
         onSave={(kingdomOrder) => {
+          const lockedCount = Object.values(activeTable.trix.lockedContracts).reduce(
+            (sum, arr) => sum + arr.length,
+            0,
+          );
+          if (activeTable.trix.history.length > 0 || lockedCount > 0) {
+            showToast('لا يمكن تعديل ترتيب الممالك بعد تسجيل أول جولة', 'err');
+            return;
+          }
           updateActiveTable((tbl) => ({
             ...tbl,
             trix: { ...tbl.trix, kingdomOrder },
@@ -1112,35 +1271,83 @@ export default function App() {
       <AccountModal
         open={accountOpen}
         onClose={() => setAccountOpen(false)}
-        accounts={accountsStore.accounts}
-        activeAccount={activeAccount}
         appState={state}
-        firebaseUser={firebaseUser}
+        squadSession={squadSession}
         authReady={authReady}
         autoSyncState={autoSyncState}
         lastAutoSyncAt={lastAutoSyncAt}
-        sharedSquad={sharedSquad}
-        initialJoinCode={initialJoinCode}
-        onClearInitialJoinCode={() => setInitialJoinCode('')}
-        onSharedSquadChange={(meta, importedState) => {
-          setSharedSquad(meta);
-          if (importedState) {
-            skipNextAutoPushRef.current = true;
-            lastCloudFingerprintRef.current = computeStateSyncFingerprint(importedState);
-            setState(importedState);
-          }
-        }}
-        onCreateOrActivate={(acc, importedState) => {
-          const nextState = importedState || state;
-          if (importedState) {
-            setState(importedState);
+        lastUpdatedBy={lastUpdatedBy}
+        cloudArchiveCount={cloudArchiveCount}
+        initialInvite={initialInvite}
+        onClearInitialInvite={() => setInitialInvite(null)}
+        onSquadAuthenticated={({ session, nextState, archiveCount, updatedBy }) => {
+          squadRevRef.current = session.rev || 1;
+          setSquadSession(session);
+          if (typeof archiveCount === 'number') setCloudArchiveCount(archiveCount);
+          if (updatedBy) setLastUpdatedBy(updatedBy);
+          setLastAutoSyncAt(session.lastSyncedAt);
+          setAutoSyncState(session.mode === 'cloud' ? 'synced' : 'idle');
+          const targetState = nextState || state;
+          skipNextAutoPushRef.current = true;
+          lastCloudFingerprintRef.current = computeLiveFingerprint({
+            squadName: session.squadName,
+            activeTable: targetState.activeTable,
+            tables: targetState.tables,
+            challenges: targetState.challenges,
+            champions: targetState.champions,
+            draw: targetState.draw,
+            tournament: targetState.tournament,
+          });
+          if (nextState) {
+            setState(nextState);
           } else {
             setState((prev) => ({
               ...prev,
-              sync: { ...prev.sync, myName: acc.name },
+              sync: { ...prev.sync, squadName: session.squadName, myName: session.displayName },
             }));
           }
-          saveAccountStateSnapshot(acc.id, nextState);
+          encryptJsonWithKey(session.vaultKey, buildLiveSquadPayload(session.squadName, targetState))
+            .then((env) => saveLocalEncryptedVault(session.squadId, env))
+            .catch(() => {});
+        }}
+        onToggleRole={(nextRole) => {
+          setSquadSession((prev) => (prev ? { ...prev, role: nextRole } : prev));
+          playSfx('tap', state.sfxEnabled);
+          showToast(
+            nextRole === 'viewer'
+              ? 'تم تفعيل وضع المشاهد فقط — التعديل مقفل'
+              : 'تم فتح التعديل على هذا الجهاز',
+            'info',
+          );
+        }}
+        onSquadSignOut={() => {
+          setSquadSession(null);
+          setCloudArchiveCount(0);
+          setLastUpdatedBy('');
+          setAutoSyncState('idle');
+          lastCloudFingerprintRef.current = '';
+        }}
+        onMergeArchivePage={(records) => {
+          setState((prev) => {
+            const byId = new Map<string, ArchiveRecord>();
+            for (const r of prev.archive) byId.set(r.id, r);
+            for (const r of records) byId.set(r.id, r);
+            const merged = Array.from(byId.values()).sort((a, b) => (b.date || 0) - (a.date || 0));
+            return { ...prev, archive: merged };
+          });
+        }}
+        onUpdateAccountProfile={(nextDisplayName, nextAvatar) => {
+          setSquadSession((prev) =>
+            prev ? { ...prev, displayName: nextDisplayName.slice(0, 40), avatar: nextAvatar } : prev,
+          );
+          setState((prev) => ({
+            ...prev,
+            sync: { ...prev.sync, myName: nextDisplayName.slice(0, 40) },
+          }));
+        }}
+        onImportBackup={(acc, importedState) => {
+          setState(importedState);
+          saveAccountStateSnapshot(acc.id, importedState);
           setAccountsStore((prev) => {
             const exists = prev.accounts.some((a) => a.id === acc.id || a.syncCode === acc.syncCode);
             const nextAccounts = exists
@@ -1148,33 +1355,6 @@ export default function App() {
               : [acc, ...prev.accounts];
             return { activeAccountId: acc.id, accounts: nextAccounts };
           });
-        }}
-        onSwitchAccount={(accountId) => {
-          if (activeAccount) saveAccountStateSnapshot(activeAccount.id, state);
-          const snap = loadAccountStateSnapshot(accountId);
-          if (snap) setState(snap);
-          setAccountsStore((prev) => ({ ...prev, activeAccountId: accountId }));
-          const target = accountsStore.accounts.find((a) => a.id === accountId);
-          if (target) showToast(`تم التبديل إلى حساب ${target.name}`, 'info');
-        }}
-        onUpdateAccount={(updated) => {
-          setAccountsStore((prev) => ({
-            ...prev,
-            accounts: prev.accounts.map((a) => (a.id === updated.id ? updated : a)),
-          }));
-        }}
-        onSignOut={() => {
-          if (activeAccount) saveAccountStateSnapshot(activeAccount.id, state);
-          setAccountsStore((prev) => ({ ...prev, activeAccountId: null }));
-          showToast('تم تسجيل الخروج — بياناتك ما زالت محفوظة على الجهاز', 'info');
-        }}
-        onDeleteAccount={(accountId) => {
-          deleteAccountStateSnapshot(accountId);
-          setAccountsStore((prev) => ({
-            activeAccountId: prev.activeAccountId === accountId ? null : prev.activeAccountId,
-            accounts: prev.accounts.filter((a) => a.id !== accountId),
-          }));
-          showToast('تم حذف الحساب من هذا الجهاز', 'info');
         }}
         onToast={showToast}
       />

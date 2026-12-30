@@ -26,6 +26,7 @@ export type AppView =
   | 'complex'
   | 'syrian'
   | 'classic'
+  | 'tournament'
   | 'challenges'
   | 'draw'
   | 'sync'
@@ -171,6 +172,35 @@ export interface DrawPoolState {
   }>;
 }
 
+export type TournamentFormat = 'league' | 'knockout';
+
+export interface TournamentMatch {
+  id: string;
+  round: number;
+  roundLabel: string;
+  slotIndex: number;
+  a: string | null;
+  b: string | null;
+  scoreA: number | null;
+  scoreB: number | null;
+  winner: string | null;
+  done: boolean;
+  nextMatchId?: string;
+  nextSlot?: 0 | 1;
+}
+
+export interface TournamentState {
+  id: string;
+  title: string;
+  gameLabel: string;
+  format: TournamentFormat;
+  participants: string[];
+  matches: TournamentMatch[];
+  champion: string | null;
+  createdAt: number;
+  finishedAt: number | null;
+}
+
 export interface ShillaAppState {
   version: string;
   theme: ThemeMode;
@@ -185,6 +215,7 @@ export interface ShillaAppState {
   sync: SyncSettings;
   savedProfiles: SavedSquadProfile[];
   draw: DrawPoolState;
+  tournament?: TournamentState | null;
   wakeLockEnabled: boolean;
 }
 

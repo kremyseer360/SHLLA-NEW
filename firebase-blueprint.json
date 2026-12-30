@@ -218,6 +218,149 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SquadVault": {
+      "title": "SquadVault",
+      "description": "End-to-end AES-GCM encrypted squad account live state document keyed by deterministic squadId hash. Unlimited match history and debts live in subcollections.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the squad account."
+        },
+        "squadId": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "SHA-256 derived identifier of the normalized squad name."
+        },
+        "verifierHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]+$",
+          "description": "Domain-separated SHA-256 verifier hash derived from PBKDF2."
+        },
+        "rev": {
+          "type": "integer",
+          "description": "Monotonic live-sync revision counter."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Display name of the squad member who pushed the latest edit."
+        },
+        "appVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Shilla Plus app version."
+        },
+        "archiveCount": {
+          "type": "integer",
+          "description": "Approximate count of encrypted match records in the archive subcollection."
+        },
+        "enc": {
+          "type": "object",
+          "description": "AES-GCM 256-bit encrypted envelope { v: 1, iv, ct } holding live squad state."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "squadId",
+        "verifierHash",
+        "rev",
+        "updatedBy",
+        "appVersion",
+        "archiveCount",
+        "enc",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SquadArchiveRecord": {
+      "title": "SquadArchiveRecord",
+      "description": "Individual AES-GCM encrypted match archive record enabling unlimited paginated history storage.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recordId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAtMs": {
+          "type": "integer",
+          "description": "Client epoch ms used for descending cursor pagination."
+        },
+        "enc": {
+          "type": "object",
+          "description": "AES-GCM encrypted envelope { v: 1, iv, ct } for the match record."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "recordId", "createdAtMs", "enc", "createdAt", "updatedAt"]
+    },
+    "SquadDebtRecord": {
+      "title": "SquadDebtRecord",
+      "description": "Individual AES-GCM encrypted hospitality debt record enabling unlimited paginated debts storage.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "debtId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAtMs": {
+          "type": "integer"
+        },
+        "enc": {
+          "type": "object",
+          "description": "AES-GCM encrypted envelope { v: 1, iv, ct } for the debt item."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "debtId", "createdAtMs", "enc", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -231,7 +374,19 @@
     },
     "/sharedSquads/{squadCode}": {
       "schema": { "$ref": "#/entities/SharedSquad" },
-      "description": "Code-addressed shared squad state allowing up to 10 verified Google members to sync seamlessly across devices."
+      "description": "Legacy code-addressed shared squad state."
+    },
+    "/squads/{squadId}": {
+      "schema": { "$ref": "#/entities/SquadVault" },
+      "description": "Encrypted squad vault live state document synced across all squad devices with the same name and password."
+    },
+    "/squads/{squadId}/archive/{recordId}": {
+      "schema": { "$ref": "#/entities/SquadArchiveRecord" },
+      "description": "Unlimited paginated subcollection of encrypted match archive records."
+    },
+    "/squads/{squadId}/debts/{debtId}": {
+      "schema": { "$ref": "#/entities/SquadDebtRecord" },
+      "description": "Unlimited paginated subcollection of encrypted hospitality debt records."
     }
   }
 }

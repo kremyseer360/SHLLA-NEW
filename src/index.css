@@ -780,6 +780,92 @@ html.dark .music-liquid-glass {
   animation: scorePulseRose 780ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes creditsBorderFlow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes creditsTextShimmer {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes creditsLightSweep {
+  0% { transform: translateX(-140%) skewX(-20deg); opacity: 0; }
+  20% { opacity: 0.7; }
+  55% { opacity: 0.7; }
+  100% { transform: translateX(260%) skewX(-20deg); opacity: 0; }
+}
+
+@keyframes creditsFloatOrb {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(10px, -8px, 0) scale(1.12); }
+}
+
+@keyframes creditsSuitBob {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(var(--sr, 0deg)); }
+  50% { transform: translate3d(0, -8px, 0) rotate(calc(var(--sr, 0deg) + 10deg)); }
+}
+
+@keyframes creditsCrownGlow {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+    box-shadow: 0 0 0 0 rgba(232, 184, 75, 0.34), 0 10px 26px -10px rgba(232, 184, 75, 0.52);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.045);
+    box-shadow: 0 0 0 9px rgba(232, 184, 75, 0), 0 14px 32px -10px rgba(232, 184, 75, 0.68);
+  }
+}
+
+.credits-animated-frame {
+  background: linear-gradient(125deg, rgba(232, 184, 75, 0.8), rgba(30, 168, 120, 0.68), rgba(168, 32, 63, 0.72), rgba(247, 214, 116, 0.85), rgba(30, 168, 120, 0.65));
+  background-size: 320% 320%;
+  animation: creditsBorderFlow 8s ease-in-out infinite;
+}
+
+.credits-brand-text {
+  background: linear-gradient(100deg, #b57d0e 0%, #0f7d58 28%, #d99f24 52%, #a8203f 76%, #b57d0e 100%);
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: creditsTextShimmer 6.5s ease-in-out infinite;
+}
+
+html.dark .credits-brand-text {
+  background: linear-gradient(100deg, #f8e5a6 0%, #e8b84b 24%, #35d49f 50%, #f5d37d 76%, #f8e5a6 100%);
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.credits-sweep::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 38%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 240, 198, 0.22) 50%, transparent 100%);
+  animation: creditsLightSweep 5.8s ease-in-out infinite;
+}
+
+.credits-orb {
+  animation: creditsFloatOrb 11s ease-in-out infinite;
+}
+
+.credits-suit-bob {
+  animation: creditsSuitBob var(--sd, 7s) ease-in-out infinite;
+}
+
+.credits-crown-pulse {
+  animation: creditsCrownGlow 3.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-enter,
   .animate-stagger,
@@ -804,7 +890,13 @@ html.dark .music-liquid-glass {
   .hero-icon-3d,
   .animate-bar-up,
   .eq-bar,
-  .music-ring {
+  .music-ring,
+  .credits-animated-frame,
+  .credits-brand-text,
+  .credits-sweep::after,
+  .credits-orb,
+  .credits-suit-bob,
+  .credits-crown-pulse {
     animation: none !important;
   }
 }
