@@ -5,6 +5,10 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+concurrency:
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-android:
     name: Build Capacitor Android APK
@@ -24,6 +28,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
       - name: Install dependencies
         run: |
@@ -116,28 +125,148 @@ jobs:
       - name: Sync web build with Android
         run: npx cap sync android
 
-      - name: Copy app launcher icons if ImageMagick is present
+      - name: Generate Android adaptive, legacy, round icons & splash screens
         run: |
-          if [ -f "public/icons/icon-512.png" ]; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick >/dev/null 2>&1 || true
-            if command -v convert >/dev/null 2>&1; then
-              for spec in "mdpi:48" "hdpi:72" "xhdpi:96" "xxhdpi:144" "xxxhdpi:192"; do
-                DIR="${spec%%:*}"
-                SIZE="${spec##*:}"
-                TARGET="android/app/src/main/res/mipmap-$DIR"
-                mkdir -p "$TARGET"
-                convert public/icons/icon-512.png -resize "${SIZE}x${SIZE}" "$TARGET/ic_launcher.png"
-                convert public/icons/icon-512.png -resize "${SIZE}x${SIZE}" "$TARGET/ic_launcher_round.png"
-              done
-            fi
+          if [ ! -f "public/icons/icon-512.png" ]; then
+            echo "ERROR: public/icons/icon-512.png not found!"
+            exit 1
           fi
+          python3 -c "import PIL" >/dev/null 2>&1 \
+            || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil) \
+            || pip3 install --break-system-packages -q pillow
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+
+          src = Path("public/icons/icon-512.png")
+          res_dir = Path("android/app/src/main/res")
+          res_dir.mkdir(parents=True, exist_ok=True)
+
+          BG_COLOR = (6, 16, 14, 255)  # #06100e
+          BG_HEX = "#06100e"
+
+          base = Image.open(src).convert("RGBA")
+
+          # Legacy + Round icons
+          densities = [
+              ("mdpi", 48, 108),
+              ("hdpi", 72, 162),
+              ("xhdpi", 96, 216),
+              ("xxhdpi", 144, 324),
+              ("xxxhdpi", 192, 432),
+          ]
+
+          for name, legacy_px, adaptive_px in densities:
+              target_dir = res_dir / f"mipmap-{name}"
+              target_dir.mkdir(parents=True, exist_ok=True)
+
+              # 1) Legacy ic_launcher.png (full square icon on #06100e)
+              legacy_bg = Image.new("RGBA", (legacy_px, legacy_px), BG_COLOR)
+              legacy_fg = base.resize((legacy_px, legacy_px), Image.LANCZOS)
+              legacy_bg.alpha_composite(legacy_fg)
+              legacy_bg.convert("RGB").save(target_dir / "ic_launcher.png", "PNG")
+
+              # 2) Round ic_launcher_round.png (circular mask)
+              mask = Image.new("L", (legacy_px * 4, legacy_px * 4), 0)
+              draw = ImageDraw.Draw(mask)
+              draw.ellipse((0, 0, legacy_px * 4 - 1, legacy_px * 4 - 1), fill=255)
+              mask = mask.resize((legacy_px, legacy_px), Image.LANCZOS)
+              round_icon = Image.new("RGBA", (legacy_px, legacy_px), (0, 0, 0, 0))
+              round_icon.paste(legacy_bg, (0, 0), mask)
+              round_icon.save(target_dir / "ic_launcher_round.png", "PNG")
+
+              # 3) Adaptive ic_launcher_foreground.png (centered in 70% safe zone)
+              fg_canvas = Image.new("RGBA", (adaptive_px, adaptive_px), (0, 0, 0, 0))
+              inner_px = int(round(adaptive_px * 0.70))
+              fg_scaled = base.resize((inner_px, inner_px), Image.LANCZOS)
+              offset = (adaptive_px - inner_px) // 2
+              fg_canvas.alpha_composite(fg_scaled, (offset, offset))
+              fg_canvas.save(target_dir / "ic_launcher_foreground.png", "PNG")
+
+              # 4) Adaptive ic_launcher_background.png
+              Image.new("RGB", (adaptive_px, adaptive_px), BG_COLOR[:3]).save(
+                  target_dir / "ic_launcher_background.png", "PNG"
+              )
+
+          # Remove conflicting default vector foregrounds if Capacitor generated them
+          for stale in [
+              res_dir / "drawable" / "ic_launcher_foreground.xml",
+              res_dir / "drawable-v24" / "ic_launcher_foreground.xml",
+              res_dir / "drawable" / "ic_launcher_background.xml",
+          ]:
+              if stale.exists():
+                  stale.unlink()
+                  print(f"Removed default placeholder: {stale}")
+
+          # Write Android 8+ adaptive icon XMLs (used by modern phones)
+          anydpi_dir = res_dir / "mipmap-anydpi-v26"
+          anydpi_dir.mkdir(parents=True, exist_ok=True)
+          adaptive_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <background android:drawable="@mipmap/ic_launcher_background" />\n'
+              '    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\n'
+              '</adaptive-icon>\n'
+          )
+          (anydpi_dir / "ic_launcher.xml").write_text(adaptive_xml, encoding="utf-8")
+          (anydpi_dir / "ic_launcher_round.xml").write_text(adaptive_xml, encoding="utf-8")
+
+          # Replace any Capacitor default splash.png images with centered Shilla Plus logo
+          splash_count = 0
+          for splash_path in res_dir.rglob("splash.png"):
+              try:
+                  with Image.open(splash_path) as existing:
+                      w, h = existing.size
+                  canvas = Image.new("RGB", (w, h), BG_COLOR[:3])
+                  logo_size = max(96, int(min(w, h) * 0.42))
+                  logo = base.resize((logo_size, logo_size), Image.LANCZOS)
+                  x = (w - logo_size) // 2
+                  y = (h - logo_size) // 2
+                  canvas_rgba = canvas.convert("RGBA")
+                  canvas_rgba.alpha_composite(logo, (x, y))
+                  canvas_rgba.convert("RGB").save(splash_path, "PNG")
+                  splash_count += 1
+              except Exception as exc:
+                  print(f"Skipped splash {splash_path}: {exc}")
+
+          print(f"Generated Android adaptive/legacy/round icons for {len(densities)} densities and {splash_count} splash screens.")
+          PY
 
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
 
+      - name: Add Google Maven Central mirror (avoid HTTP 429)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          mirror_line = "maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }\n        mavenCentral()"
+          for rel in ["android/build.gradle", "android/settings.gradle", "android/app/build.gradle"]:
+              p = Path(rel)
+              if not p.exists():
+                  continue
+              txt = p.read_text(encoding="utf-8")
+              if "maven-central.storage-download.googleapis.com" in txt:
+                  continue
+              if "mavenCentral()" in txt:
+                  p.write_text(txt.replace("mavenCentral()", mirror_line), encoding="utf-8")
+                  print(f"Patched mirror in {rel}")
+          PY
+
       - name: Build Debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          for attempt in 1 2 3; do
+            echo "Gradle assembleDebug attempt $attempt/3..."
+            if ./gradlew assembleDebug --no-daemon; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Transient download/rate-limit error — waiting 25s before retry..."
+              sleep 25
+            fi
+          done
+          exit 1
 
       - name: Rename Debug APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk shilla-plus-debug.apk
@@ -159,12 +288,22 @@ jobs:
         working-directory: android
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > app/release.keystore
-          ./gradlew assembleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
-          cp app/build/outputs/apk/release/app-release.apk ../shilla-plus-release.apk
+          for attempt in 1 2 3; do
+            echo "Gradle assembleRelease attempt $attempt/3..."
+            if ./gradlew assembleRelease --no-daemon \
+              -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEY_PASSWORD"; then
+              cp app/build/outputs/apk/release/app-release.apk ../shilla-plus-release.apk
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Transient download/rate-limit error — waiting 25s before retry..."
+              sleep 25
+            fi
+          done
+          exit 1
 
       - name: Upload Release APK Artifact
         if: ${{ hashFiles('shilla-plus-release.apk') != '' }}

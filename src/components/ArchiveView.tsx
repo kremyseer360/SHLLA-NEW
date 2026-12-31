@@ -20,6 +20,7 @@ import { downloadTextFile } from '../utils/storage';
 import { PWAInstallButton } from './PWAControls';
 import { StatsPanel } from './StatsPanel';
 import { VoiceSettingsCard } from './VoiceSettingsCard';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 const PALETTE_OPTIONS: Array<{ id: ThemePalette; name: string; desc: string; swatch: string }> = [
   { id: 'emerald', name: 'زمردي ملكي', desc: 'الأخضر المخملي مع الذهبي', swatch: 'linear-gradient(135deg,#0b241d,#1fa97a,#e8b339)' },
@@ -68,6 +69,7 @@ export function ArchiveView({
   onFactoryReset,
   onToast,
 }: ArchiveViewProps) {
+  const { isInstalled } = usePWAInstall();
   const [filterGame, setFilterGame] = useState<'all' | ArchiveGameKey>('all');
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'archive' | 'debts' | 'android'>('archive');
@@ -414,23 +416,25 @@ export function ArchiveView({
           {/* Arabic Voice Announcer Settings */}
           <VoiceSettingsCard onToast={onToast} />
 
-          {/* App Install & Version Info */}
-          <div className="lounge-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] flex items-center justify-center shrink-0">
-                <Smartphone className="w-5 h-5" />
+          {/* App Install & Version Info (hidden when already installed / running inside APK or IPA) */}
+          {!isInstalled && (
+            <div className="lounge-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] flex items-center justify-center shrink-0">
+                  <Smartphone className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-display font-bold text-base">
+                    تثبيت شِلّة بلس على هاتفك
+                  </h3>
+                  <p className="text-xs text-[var(--ink-muted)] mt-0.5 leading-relaxed">
+                    ثبّت التطبيق للوصول السريع من الشاشة الرئيسية وتشغيله حتى بدون إنترنت · الإصدار <span className="num">v{state.version}</span>.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-display font-bold text-base">
-                  تثبيت شِلّة بلس على هاتفك
-                </h3>
-                <p className="text-xs text-[var(--ink-muted)] mt-0.5 leading-relaxed">
-                  ثبّت التطبيق للوصول السريع من الشاشة الرئيسية وتشغيله حتى بدون إنترنت · الإصدار <span className="num">v{state.version}</span>.
-                </p>
-              </div>
+              <PWAInstallButton />
             </div>
-            <PWAInstallButton />
-          </div>
+          )}
 
           {/* Data Management (Safe In-App Confirmation) */}
           <div className="lounge-card rounded-2xl p-5 space-y-3.5 border border-[var(--accent-rose)]/20">
