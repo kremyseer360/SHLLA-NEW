@@ -1,11 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
-  Copy,
-  Download,
   FileJson,
   FileSpreadsheet,
   Palette,
+  RotateCcw,
   Search,
   Share2,
   Smartphone,
@@ -16,10 +16,10 @@ import {
 } from 'lucide-react';
 import type { ArchiveGameKey, ArchiveRecord, DebtItem, ShillaAppState, ThemePalette } from '../types/shilla';
 import { buildArchiveCsv } from '../utils/gameRules';
-import { getFixedAndroidConfigBundle } from '../utils/androidConfigBundle';
 import { downloadTextFile } from '../utils/storage';
 import { PWAInstallButton } from './PWAControls';
 import { StatsPanel } from './StatsPanel';
+import { VoiceSettingsCard } from './VoiceSettingsCard';
 
 const PALETTE_OPTIONS: Array<{ id: ThemePalette; name: string; desc: string; swatch: string }> = [
   { id: 'emerald', name: 'زمردي ملكي', desc: 'الأخضر المخملي مع الذهبي', swatch: 'linear-gradient(135deg,#0b241d,#1fa97a,#e8b339)' },
@@ -47,6 +47,9 @@ interface ArchiveViewProps {
   onToggleDebt: (id: string) => void;
   onDeleteDebt: (id: string) => void;
   onImportBackup: (data: Partial<ShillaAppState>) => void;
+  onResetTables: () => void;
+  onClearLocalArchive: () => void;
+  onFactoryReset: () => void;
   onToast: (msg: string, tone?: 'ok' | 'err' | 'info') => void;
 }
 
@@ -60,11 +63,15 @@ export function ArchiveView({
   onToggleDebt,
   onDeleteDebt,
   onImportBackup,
+  onResetTables,
+  onClearLocalArchive,
+  onFactoryReset,
   onToast,
 }: ArchiveViewProps) {
   const [filterGame, setFilterGame] = useState<'all' | ArchiveGameKey>('all');
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'archive' | 'debts' | 'android'>('archive');
+  const [confirmAction, setConfirmAction] = useState<'tables' | 'archive' | 'factory' | null>(null);
 
   // Debt form
   const [from, setFrom] = useState(state.tables.table1.players[0]);
@@ -73,7 +80,6 @@ export function ArchiveView({
   const [amount, setAmount] = useState('');
 
   const importRef = useRef<HTMLInputElement | null>(null);
-  const configBundle = useMemo(() => getFixedAndroidConfigBundle(), []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -138,7 +144,7 @@ export function ArchiveView({
           {[
             { id: 'archive', label: `الأرشيف (${state.archive.length})` },
             { id: 'debts', label: `العزايم (${state.debts.filter((d) => !d.settled).length})` },
-            { id: 'android', label: 'الإعدادات و APK / iOS' },
+            { id: 'android', label: 'الإعدادات' },
           ].map((t) => (
             <button
               key={t.id}
@@ -405,7 +411,10 @@ export function ArchiveView({
             </div>
           </div>
 
-          {/* PWA & GitHub CI Info */}
+          {/* Arabic Voice Announcer Settings */}
+          <VoiceSettingsCard onToast={onToast} />
+
+          {/* App Install & Version Info */}
           <div className="lounge-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] flex items-center justify-center shrink-0">
@@ -413,51 +422,125 @@ export function ArchiveView({
               </div>
               <div>
                 <h3 className="font-display font-bold text-base">
-                  نسخ Android (APK) و iPhone (IPA) و PWA (v{state.version})
+                  تثبيت شِلّة بلس على هاتفك
                 </h3>
                 <p className="text-xs text-[var(--ink-muted)] mt-0.5 leading-relaxed">
-                  المستودع جاهز بملفات GitHub Actions: بمجرد رفعه على GitHub بينبني تلقائياً ملف <strong className="text-[var(--ink-primary)]">APK للأندرويد</strong> وملف <strong className="text-[var(--ink-primary)]">IPA للآيفون</strong>، وتقدر كمان تثبّته فوراً كتطبيق ويب أوفلاين.
+                  ثبّت التطبيق للوصول السريع من الشاشة الرئيسية وتشغيله حتى بدون إنترنت · الإصدار <span className="num">v{state.version}</span>.
                 </p>
               </div>
             </div>
             <PWAInstallButton />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {configBundle.map((file) => (
-              <div key={file.filename} className="lounge-card rounded-2xl p-4 flex flex-col justify-between gap-3">
-                <div>
-                  <div className="font-mono font-bold text-sm text-[var(--accent-gold)]" dir="ltr">
-                    {file.label}
-                  </div>
-                  <div className="text-xs text-[var(--ink-secondary)] mt-1">{file.description}</div>
-                </div>
-                <div className="flex items-center gap-2 pt-2 border-t border-[var(--border-hairline)]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      downloadTextFile(file.filename, file.content, file.mime);
-                      onToast(`تم تحميل ${file.filename}`, 'ok');
-                    }}
-                    className="h-9 px-3.5 rounded-lg bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>تحميل</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(file.content).catch(() => {});
-                      onToast(`تم نسخ محتوى ${file.filename}`, 'ok');
-                    }}
-                    className="h-9 px-3.5 rounded-lg bg-[var(--bg-subtle)] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>نسخ</span>
-                  </button>
-                </div>
+          {/* Data Management (Safe In-App Confirmation) */}
+          <div className="lounge-card rounded-2xl p-5 space-y-3.5 border border-[var(--accent-rose)]/20">
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[var(--accent-rose-soft)] text-[var(--accent-rose)] flex items-center justify-center shrink-0">
+                <RotateCcw className="w-4 h-4" />
               </div>
-            ))}
+              <div>
+                <h3 className="font-display font-bold text-sm">إدارة البيانات والجلسات</h3>
+                <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                  اختر بدء سهرة جديدة بتصفير الطاولات الحالية فقط، أو تنظيف السجلات المحلية.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmAction('tables')}
+                className="p-3.5 rounded-xl bg-[var(--accent-gold-soft)] border border-[var(--accent-gold)]/35 text-right space-y-1 hover:border-[var(--accent-gold)] transition cursor-pointer"
+              >
+                <div className="font-bold text-xs text-[var(--accent-gold)]">بدء سهرة جديدة</div>
+                <div className="text-[10px] text-[var(--ink-secondary)]">
+                  يصفر الطاولات والبلوت والعدّاد الحر ويحفظ الأرشيف والأسماء.
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setConfirmAction('archive')}
+                disabled={state.archive.length === 0}
+                className="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-right space-y-1 hover:border-[var(--accent-rose)]/50 disabled:opacity-45 transition cursor-pointer"
+              >
+                <div className="font-bold text-xs text-[var(--ink-primary)]">مسح الأرشيف المحلي</div>
+                <div className="text-[10px] text-[var(--ink-muted)]">
+                  يحذف قائمة المباريات المحفوظة على هذا الجهاز (<span className="num">{state.archive.length}</span>).
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setConfirmAction('factory')}
+                className="p-3.5 rounded-xl bg-[var(--accent-rose-soft)] border border-[var(--accent-rose)]/35 text-right space-y-1 hover:border-[var(--accent-rose)] transition cursor-pointer"
+              >
+                <div className="font-bold text-xs text-[var(--accent-rose)]">إعادة ضبط كامل</div>
+                <div className="text-[10px] text-[var(--ink-secondary)]">
+                  يرجّع التطبيق للحالة الافتراضية على هذا الجهاز.
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Safe In-App Confirmation Modal */}
+      {confirmAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-sm rounded-3xl glass-bar border border-[var(--border-strong)] p-5 space-y-4 animate-enter">
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-xl bg-[var(--accent-rose-soft)] text-[var(--accent-rose)] flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </span>
+              <div className="space-y-1">
+                <h3 className="font-display font-extrabold text-base">
+                  {confirmAction === 'tables'
+                    ? 'تصفير الطاولات الحالية؟'
+                    : confirmAction === 'archive'
+                      ? 'مسح الأرشيف المحلي؟'
+                      : 'إعادة ضبط التطبيق بالكامل؟'}
+                </h3>
+                <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
+                  {confirmAction === 'tables'
+                    ? 'رح تبدأ جلسة جديدة على طاولة 1 وطاولة 2 والبلوت والعدّاد الحر. الأرشيف، العزايم، وأسماء اللاعبين بيضلوا محفوظين.'
+                    : confirmAction === 'archive'
+                      ? 'رح يتم مسح المباريات المؤرشفة محلياً من هذا الجهاز. يمكنك تصدير نسخة احتياطية JSON قبل المسح.'
+                      : 'رح تنمسح البيانات المحلية وترجع الإعدادات الافتراضية (الألوان ووضع الشاشة بيضلوا مثل ما هم).'}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                className="h-10 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-xs font-bold cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const act = confirmAction;
+                  setConfirmAction(null);
+                  if (act === 'tables') onResetTables();
+                  else if (act === 'archive') onClearLocalArchive();
+                  else onFactoryReset();
+                }}
+                className={`h-10 rounded-xl text-xs font-bold cursor-pointer ${
+                  confirmAction === 'tables'
+                    ? 'bg-[var(--accent-gold)] text-[var(--accent-gold-ink)]'
+                    : 'bg-[var(--accent-rose)] text-white'
+                }`}
+              >
+                تأكيد
+              </button>
+            </div>
           </div>
         </div>
       )}

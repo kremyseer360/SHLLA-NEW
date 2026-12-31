@@ -6,6 +6,7 @@ import { editHistoryEntry } from '../utils/statsAndRounds';
 import { playSfx } from '../utils/sfx';
 import { GoldConfettiBurst } from './AppleEffects';
 import { RoundHistoryList } from './ScoreWidgets';
+import { AnnounceButton } from './AnnounceButton';
 
 interface BalootViewProps {
   state: BalootState;
@@ -161,6 +162,14 @@ export function BalootView({
               <Undo2 className="w-3.5 h-3.5" />
               <span>تراجع</span>
             </button>
+            <AnnounceButton
+              gameTitle="البلوت"
+              names={[...state.teams]}
+              scores={[...state.scores]}
+              winnerName={state.winnerTeam !== null ? state.teams[state.winnerTeam] : null}
+              onToast={onToast}
+              className="h-9 rounded-xl px-3"
+            />
             <button
               type="button"
               onClick={onShare}

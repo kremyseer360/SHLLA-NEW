@@ -5,8 +5,10 @@ import {
   calculateComplexAllDeltas,
   calculateTrixOrderDeltas,
   getDefaultKingdomOrder,
+  getTeamDisplayScores,
   setClampedSharedCount,
 } from '../utils/gameRules';
+import { AnnounceButton } from './AnnounceButton';
 import {
   computeKingdomSummary,
   computeSessionAwards,
@@ -254,6 +256,12 @@ export function ComplexView({
               <Undo2 className="w-3.5 h-3.5" />
               <span>تراجع</span>
             </button>
+            <AnnounceButton
+              gameTitle="تركس كمبلكس"
+              names={state.mode === 'teams' ? [...teams] : [...players]}
+              scores={state.mode === 'teams' ? [...getTeamDisplayScores(state.scores)] : [...state.scores]}
+              onToast={onToast}
+            />
             <button type="button" onClick={onShare} className="h-8 px-2.5 rounded-lg bg-[var(--bg-subtle)] text-xs cursor-pointer" aria-label="مشاركة">
               <Share2 className="w-3.5 h-3.5" />
             </button>

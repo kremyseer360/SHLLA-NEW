@@ -4,6 +4,7 @@ import type { FreeCounterState } from '../types/shilla';
 import { computeFreeStandings, pickFreeWinner } from '../utils/newGames';
 import { playSfx } from '../utils/sfx';
 import { GoldConfettiBurst } from './AppleEffects';
+import { AnnounceButton } from './AnnounceButton';
 
 interface FreeCounterViewProps {
   state: FreeCounterState;
@@ -135,6 +136,15 @@ export function FreeCounterView({
               <Undo2 className="w-3.5 h-3.5" />
               <span>تراجع</span>
             </button>
+            <AnnounceButton
+              gameTitle={state.title || 'العدّاد الحر'}
+              names={state.players}
+              scores={state.scores}
+              winRule={state.winRule}
+              winnerName={winner}
+              onToast={onToast}
+              className="h-9 rounded-xl px-3"
+            />
             <button
               type="button"
               onClick={onShare}

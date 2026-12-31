@@ -57,16 +57,21 @@ import {
   parseSquadInviteInput,
   type SquadInvitePayload,
 } from './utils/squadCrypto';
-import type {
-  AppView,
-  ArchiveRecord,
-  GameKey,
-  QrPayloadV2,
-  RemoteRoomSnapshot,
-  ShillaAppState,
-  TableSlot,
-  TableState,
-  UserAccount,
+import {
+  createEmptyClassicState,
+  createEmptyComplexState,
+  createEmptySyrianState,
+  createEmptyTrixState,
+  createInitialAppState,
+  type AppView,
+  type ArchiveRecord,
+  type GameKey,
+  type QrPayloadV2,
+  type RemoteRoomSnapshot,
+  type ShillaAppState,
+  type TableSlot,
+  type TableState,
+  type UserAccount,
 } from './types/shilla';
 import {
   loadAccountsStore,
@@ -1381,6 +1386,50 @@ export default function App() {
                 ...data,
                 tables: data.tables ? { ...prev.tables, ...data.tables } : prev.tables,
               }));
+            }}
+            onResetTables={() => {
+              if (!guardEditable()) return;
+              setState((prev) => ({
+                ...prev,
+                tables: {
+                  table1: {
+                    ...prev.tables.table1,
+                    trix: createEmptyTrixState(),
+                    complex: createEmptyComplexState(),
+                    syrian: createEmptySyrianState(),
+                    classic: createEmptyClassicState(),
+                  },
+                  table2: {
+                    ...prev.tables.table2,
+                    trix: createEmptyTrixState(),
+                    complex: createEmptyComplexState(),
+                    syrian: createEmptySyrianState(),
+                    classic: createEmptyClassicState(),
+                  },
+                },
+                baloot: createEmptyBalootState(),
+                freeCounter: createEmptyFreeCounterState(),
+              }));
+              playSfx('undo', state.sfxEnabled);
+              showToast('تم بدء سهرة جديدة وتصفير الطاولات — الأرشيف محفوظ!', 'ok');
+            }}
+            onClearLocalArchive={() => {
+              if (!guardEditable()) return;
+              setState((prev) => ({ ...prev, archive: [] }));
+              playSfx('undo', state.sfxEnabled);
+              showToast('تم مسح الأرشيف المحلي بنجاح', 'info');
+            }}
+            onFactoryReset={() => {
+              if (!guardEditable()) return;
+              const fresh = createInitialAppState();
+              setState((prev) => ({
+                ...fresh,
+                theme: prev.theme,
+                palette: prev.palette,
+                sfxEnabled: prev.sfxEnabled,
+              }));
+              playSfx('undo', state.sfxEnabled);
+              showToast('تمت إعادة ضبط التطبيق للحالة الافتراضية', 'info');
             }}
             onToast={showToast}
           />
