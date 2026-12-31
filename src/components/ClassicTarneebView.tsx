@@ -10,6 +10,7 @@ import {
 } from '../utils/statsAndRounds';
 import { playSfx } from '../utils/sfx';
 import { DealerBadge, RoundHistoryList } from './ScoreWidgets';
+import { AnnounceButton } from './AnnounceButton';
 
 const RULE_LABELS: Record<ClassicRuleMode, { title: string; desc: string }> = {
   official: { title: 'رسمي', desc: 'الفريق الطالب فقط يأخذ نقاطه عند الفوز' },
@@ -262,6 +263,13 @@ export function ClassicTarneebView({
             <Undo2 className="w-3.5 h-3.5" />
             <span>تراجع</span>
           </button>
+          <AnnounceButton
+            gameTitle="طرنيب عادي"
+            names={[...teams]}
+            scores={[...state.scores]}
+            winnerName={state.winnerTeam !== null ? teams[state.winnerTeam] : null}
+            onToast={onToast}
+          />
           <button type="button" onClick={onShare} className="h-8 px-2.5 rounded-lg bg-[var(--bg-subtle)] text-xs cursor-pointer" aria-label="مشاركة">
             <Share2 className="w-3.5 h-3.5" />
           </button>

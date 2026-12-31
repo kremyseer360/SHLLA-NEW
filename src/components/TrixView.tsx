@@ -9,6 +9,7 @@ import {
   ShieldAlert,
   Undo2,
 } from 'lucide-react';
+import { AnnounceButton } from './AnnounceButton';
 import type {
   GameMode,
   HistoryEntry,
@@ -22,6 +23,7 @@ import {
   calculateSheikhDeltas,
   calculateTrixOrderDeltas,
   getDefaultKingdomOrder,
+  getTeamDisplayScores,
   setClampedSharedCount,
   TRIX_CONTRACTS,
 } from '../utils/gameRules';
@@ -528,6 +530,12 @@ export function TrixView({
               <Undo2 className="w-3.5 h-3.5" />
               <span>تراجع</span>
             </button>
+            <AnnounceButton
+              gameTitle="تركس عادي"
+              names={state.mode === 'teams' ? [...teams] : [...players]}
+              scores={state.mode === 'teams' ? [...getTeamDisplayScores(state.scores)] : [...state.scores]}
+              onToast={onToast}
+            />
             <button
               type="button"
               onClick={onShare}

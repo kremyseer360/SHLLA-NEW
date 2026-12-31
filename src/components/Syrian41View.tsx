@@ -10,6 +10,7 @@ import {
 } from '../utils/statsAndRounds';
 import { playSfx } from '../utils/sfx';
 import { DealerBadge, RoundHistoryList, Scoreboard4 } from './ScoreWidgets';
+import { AnnounceButton } from './AnnounceButton';
 
 interface Syrian41ViewProps {
   players: [string, string, string, string];
@@ -182,6 +183,13 @@ export function Syrian41View({
             <Undo2 className="w-3.5 h-3.5" />
             <span>تراجع</span>
           </button>
+          <AnnounceButton
+            gameTitle="طرنيب سوري 41"
+            names={[...players]}
+            scores={[...state.scores]}
+            winnerName={state.winnerTeam !== null ? teams[state.winnerTeam] : null}
+            onToast={onToast}
+          />
           <button type="button" onClick={onShare} className="h-8 px-2.5 rounded-lg bg-[var(--bg-subtle)] text-xs cursor-pointer" aria-label="مشاركة">
             <Share2 className="w-3.5 h-3.5" />
           </button>
