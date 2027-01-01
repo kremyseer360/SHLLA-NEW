@@ -352,7 +352,7 @@ export function createEmptyTrixState(): TrixState {
   return {
     started: false,
     mode: 'individual',
-    selfDoubleRule: 'net',
+    selfDoubleRule: 'full',
     breakPenalty: true,
     kingdomOrder: [0, 1, 2, 3],
     currentKingdomIdx: 0,
@@ -367,7 +367,7 @@ export function createEmptyComplexState(): ComplexState {
   return {
     started: false,
     mode: 'individual',
-    selfDoubleRule: 'net',
+    selfDoubleRule: 'full',
     breakPenalty: true,
     kingdomOrder: [0, 1, 2, 3],
     currentKingdomIdx: 0,

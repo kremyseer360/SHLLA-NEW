@@ -6,6 +6,7 @@ import {
   calculateTrixOrderDeltas,
   getDefaultKingdomOrder,
   getTeamDisplayScores,
+  isSameSide,
   setClampedSharedCount,
 } from '../utils/gameRules';
 import { AnnounceButton } from './AnnounceButton';
@@ -190,7 +191,7 @@ export function ComplexView({
                       : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)]'
                   }`}
                 >
-                  {r === 'net' ? 'صافي' : 'كامل'}
+                  {r === 'net' ? 'صافي (-75/-25)' : 'كامل (-150/-50 بلا زيادة)'}
                 </button>
               ))}
             </div>
@@ -414,9 +415,27 @@ export function ComplexView({
                       onSelect={setSheikhDoubler}
                       tone="emerald"
                       compact
-                      badgeText="+75"
+                      badgeText={isSameSide(sheikhEater, sheikhDoubler, state.mode) ? undefined : '+75'}
                       ariaLabel="من دبّل الشيخ"
                     />
+                    {isSameSide(sheikhEater, sheikhDoubler, state.mode) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 bg-[var(--accent-gold-soft)]/70 border border-[var(--accent-gold)]/35 text-[11px] font-semibold text-[var(--accent-gold)]">
+                        <span>
+                          {state.selfDoubleRule === 'full'
+                            ? 'دبل على نفسه: بياكلها -150 بدون زيادة (+75).'
+                            : 'دبل على نفسه (حالياً صافي -75).'}
+                        </span>
+                        {state.selfDoubleRule !== 'full' && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdate({ ...state, selfDoubleRule: 'full' })}
+                            className="px-2 py-0.5 rounded-lg bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold cursor-pointer"
+                          >
+                            خلّيها -150 بلا زيادة
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

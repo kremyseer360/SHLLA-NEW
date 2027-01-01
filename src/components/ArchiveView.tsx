@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -76,8 +76,13 @@ export function ArchiveView({
   const [confirmAction, setConfirmAction] = useState<'tables' | 'archive' | 'factory' | null>(null);
 
   // Debt form
-  const [from, setFrom] = useState(state.tables.table1.players[0]);
-  const [to, setTo] = useState(state.tables.table1.players[1]);
+  const activePlayers = state.tables[state.activeTable]?.players || state.tables.table1.players;
+  const [from, setFrom] = useState(activePlayers[0]);
+  const [to, setTo] = useState(activePlayers[1]);
+  useEffect(() => {
+    if (!activePlayers.includes(from)) setFrom(activePlayers[0] || '');
+    if (!activePlayers.includes(to)) setTo(activePlayers[1] || activePlayers[0] || '');
+  }, [activePlayers, from, to]);
   const [item, setItem] = useState('شاورما / كولا');
   const [amount, setAmount] = useState('');
 

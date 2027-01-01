@@ -186,11 +186,15 @@ export function createEmptyBalootState(): BalootState {
   };
 }
 
-export function createEmptyFreeCounterState(): FreeCounterState {
+export function createEmptyFreeCounterState(defaultPlayers?: string[]): FreeCounterState {
+  const players =
+    Array.isArray(defaultPlayers) && defaultPlayers.length >= 2
+      ? defaultPlayers.map((p, i) => (p || '').trim() || `لاعب ${i + 1}`)
+      : ['أحمد', 'خالد', 'عمر', 'يوسف'];
   return {
     title: 'عدّاد حر',
-    players: ['أحمد', 'خالد', 'عمر', 'يوسف'],
-    scores: [0, 0, 0, 0],
+    players,
+    scores: players.map(() => 0),
     winRule: 'high',
     target: null,
     history: [],

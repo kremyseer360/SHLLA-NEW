@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Plus, RotateCcw, Sparkles, Trash2, Trophy } from 'lucide-react';
 import { computeWheelSpin, DEFAULT_PUNISHMENTS } from '../utils/newGames';
 import { playSfx } from '../utils/sfx';
@@ -44,6 +44,11 @@ export function PunishmentWheelView({
 }: PunishmentWheelViewProps) {
   const items = punishments.length >= 2 ? punishments : DEFAULT_PUNISHMENTS;
   const [selectedLoser, setSelectedLoser] = useState<string>(initialLoser || players[0] || '');
+  useEffect(() => {
+    if (players.length > 0 && selectedLoser && !players.includes(selectedLoser)) {
+      setSelectedLoser(players[0]);
+    }
+  }, [players, selectedLoser]);
   const [customLoser, setCustomLoser] = useState('');
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);

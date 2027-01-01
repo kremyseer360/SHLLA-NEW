@@ -75,6 +75,21 @@ test('Banat handles 4 queens with opposite double and clean player tracking', ()
   assert.deepEqual(res.cleanPlayers, [2, 3]);
 });
 
+test('Banat doubled by same player/team under full rule takes -50 with zero +25 bonus', () => {
+  const full = calculateBanatDeltas({
+    entries: [
+      { eaterIdx: 0, doubled: true, doublerIdx: 0 },
+      { eaterIdx: 1, doubled: false, doublerIdx: 1 },
+      { eaterIdx: 2, doubled: false, doublerIdx: 2 },
+      { eaterIdx: 3, doubled: false, doublerIdx: 3 },
+    ],
+    mode: 'individual',
+    selfDoubleRule: 'full',
+  });
+  assert.equal(full.ok, true);
+  assert.deepEqual(full.deltas, [-50, -25, -25, -25]);
+});
+
 test('Dinari & Latoosh validate sum=13 and award clean players', () => {
   const bad = calculateCountContractDeltas([4, 4, 4, 0], 10, 13);
   assert.equal(bad.ok, false);

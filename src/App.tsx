@@ -29,6 +29,11 @@ import {
   DEFAULT_PUNISHMENTS,
   computeFreeStandings,
 } from './utils/newGames';
+import {
+  syncAutoTeamNames,
+  syncBalootTeams,
+  syncFreeCounterPlayers,
+} from './utils/nameSync';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
   applyLiveSquadPayload,
@@ -1077,14 +1082,14 @@ export default function App() {
 
         {view === 'free' && (
           <FreeCounterView
-            state={state.freeCounter || createEmptyFreeCounterState()}
+            state={state.freeCounter || createEmptyFreeCounterState(activeTable.players)}
             onUpdate={(freeCounter) => {
               if (!guardEditable()) return;
               setState((prev) => ({ ...prev, freeCounter }));
             }}
             onArchive={() => {
               if (!guardEditable()) return;
-              const fc = state.freeCounter || createEmptyFreeCounterState();
+              const fc = state.freeCounter || createEmptyFreeCounterState(activeTable.players);
               const ranked = computeFreeStandings(fc.players, fc.scores, fc.winRule);
               const winnerName = ranked[0]?.name || fc.players[0];
               const record: ArchiveRecord = {
@@ -1115,7 +1120,7 @@ export default function App() {
               showToast('تمت أرشفة الجولة بنجاح', 'ok');
             }}
             onShare={async () => {
-              const fc = state.freeCounter || createEmptyFreeCounterState();
+              const fc = state.freeCounter || createEmptyFreeCounterState(activeTable.players);
               const ranked = computeFreeStandings(fc.players, fc.scores, fc.winRule);
               const dataUrl = await generateResultsCardDataUrl({
                 title: fc.title || 'عدّاد عام حر',
@@ -1241,21 +1246,27 @@ export default function App() {
             }}
             onApplyToTable={(slot, players) => {
               if (!guardEditable()) return;
-              setState((prev) => ({
-                ...prev,
-                activeTable: slot,
-                tables: {
-                  ...prev.tables,
-                  [slot]: {
-                    ...prev.tables[slot],
-                    players,
-                    teams: [
-                      `فريق أ (${players[0]} و${players[1]})`,
-                      `فريق ب (${players[2]} و${players[3]})`,
-                    ],
+              setState((prev) => {
+                const prevTable = prev.tables[slot];
+                const nextTeams = syncAutoTeamNames(players, prevTable.teams, prevTable.players);
+                const fc = prev.freeCounter || createEmptyFreeCounterState(prevTable.players);
+                return {
+                  ...prev,
+                  activeTable: slot,
+                  tables: {
+                    ...prev.tables,
+                    [slot]: {
+                      ...prevTable,
+                      players,
+                      teams: nextTeams,
+                    },
                   },
-                },
-              }));
+                  freeCounter: {
+                    ...fc,
+                    players: syncFreeCounterPlayers(fc.players, prevTable.players, players),
+                  },
+                };
+              });
               showToast(`تم تطبيق القرعة على ${slot === 'table1' ? 'طاولة 1' : 'طاولة 2'}`, 'ok');
             }}
             onToast={showToast}
@@ -1281,24 +1292,37 @@ export default function App() {
               showToast('تم حفظ بروفايل الشلة', 'ok');
             }}
             onLoadProfile={(profile) => {
-              setState((prev) => ({
-                ...prev,
-                sync: {
-                  ...prev.sync,
-                  squadName: profile.name,
-                  squadCode: profile.code,
-                  squadPass: profile.pass,
-                  myName: profile.playerName,
-                },
-                tables: {
-                  ...prev.tables,
-                  [prev.activeTable]: {
-                    ...prev.tables[prev.activeTable],
-                    players: profile.players,
-                    teams: profile.teams,
+              setState((prev) => {
+                const prevTable = prev.tables[prev.activeTable];
+                const fc = prev.freeCounter || createEmptyFreeCounterState(prevTable.players);
+                const b = prev.baloot || createEmptyBalootState();
+                return {
+                  ...prev,
+                  sync: {
+                    ...prev.sync,
+                    squadName: profile.name,
+                    squadCode: profile.code,
+                    squadPass: profile.pass,
+                    myName: profile.playerName,
                   },
-                },
-              }));
+                  tables: {
+                    ...prev.tables,
+                    [prev.activeTable]: {
+                      ...prevTable,
+                      players: profile.players,
+                      teams: profile.teams,
+                    },
+                  },
+                  freeCounter: {
+                    ...fc,
+                    players: syncFreeCounterPlayers(fc.players, prevTable.players, profile.players),
+                  },
+                  baloot: {
+                    ...b,
+                    teams: syncBalootTeams(b.teams, prevTable.teams, profile.teams),
+                  },
+                };
+              });
               showToast(`تم تحميل بروفايل ${profile.name}`, 'ok');
             }}
             onDeleteProfile={(id) =>
@@ -1408,7 +1432,7 @@ export default function App() {
                   },
                 },
                 baloot: createEmptyBalootState(),
-                freeCounter: createEmptyFreeCounterState(),
+                freeCounter: createEmptyFreeCounterState(prev.tables[prev.activeTable].players),
               }));
               playSfx('undo', state.sfxEnabled);
               showToast('تم بدء سهرة جديدة وتصفير الطاولات — الأرشيف محفوظ!', 'ok');
@@ -1443,8 +1467,30 @@ export default function App() {
         teams={activeTable.teams}
         savedProfiles={state.savedProfiles}
         onSave={(players, teams) => {
-          updateActiveTable((tbl) => ({ ...tbl, players, teams }));
-          showToast('تم تحديث الأسماء', 'ok');
+          if (!guardEditable()) return;
+          setState((prev) => {
+            const slot = prev.activeTable;
+            const prevTable = prev.tables[slot];
+            const syncedTeams = syncAutoTeamNames(players, teams, prevTable.players);
+            const fc = prev.freeCounter || createEmptyFreeCounterState(prevTable.players);
+            const b = prev.baloot || createEmptyBalootState();
+            return {
+              ...prev,
+              tables: {
+                ...prev.tables,
+                [slot]: { ...prevTable, players, teams: syncedTeams },
+              },
+              freeCounter: {
+                ...fc,
+                players: syncFreeCounterPlayers(fc.players, prevTable.players, players),
+              },
+              baloot: {
+                ...b,
+                teams: syncBalootTeams(b.teams, prevTable.teams, syncedTeams),
+              },
+            };
+          });
+          showToast('تم تحديث الأسماء في كل الألعاب', 'ok');
         }}
         onSavePreset={(name, players, teams) => {
           const newProfile = {
@@ -1464,7 +1510,28 @@ export default function App() {
           showToast(`تم حفظ قائمة «${name}»`, 'ok');
         }}
         onLoadPreset={(profile) => {
-          updateActiveTable((tbl) => ({ ...tbl, players: profile.players, teams: profile.teams }));
+          if (!guardEditable()) return;
+          setState((prev) => {
+            const slot = prev.activeTable;
+            const prevTable = prev.tables[slot];
+            const fc = prev.freeCounter || createEmptyFreeCounterState(prevTable.players);
+            const b = prev.baloot || createEmptyBalootState();
+            return {
+              ...prev,
+              tables: {
+                ...prev.tables,
+                [slot]: { ...prevTable, players: profile.players, teams: profile.teams },
+              },
+              freeCounter: {
+                ...fc,
+                players: syncFreeCounterPlayers(fc.players, prevTable.players, profile.players),
+              },
+              baloot: {
+                ...b,
+                teams: syncBalootTeams(b.teams, prevTable.teams, profile.teams),
+              },
+            };
+          });
           showToast(`تم تحميل قائمة «${profile.name}»`, 'info');
         }}
         onDeletePreset={(id) => {

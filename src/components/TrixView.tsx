@@ -24,6 +24,7 @@ import {
   calculateTrixOrderDeltas,
   getDefaultKingdomOrder,
   getTeamDisplayScores,
+  isSameSide,
   setClampedSharedCount,
   TRIX_CONTRACTS,
 } from '../utils/gameRules';
@@ -215,6 +216,13 @@ export function TrixView({
     setSheikhDoubled(false);
   };
 
+  const QUEENS_META = [
+    { symbol: 'Q♥', name: 'بنت الكبة', short: 'كبة', badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-400/30' },
+    { symbol: 'Q♦', name: 'بنت الديناري', short: 'ديناري', badgeClass: 'bg-amber-500/20 text-rose-300 border-rose-400/30' },
+    { symbol: 'Q♠', name: 'بنت البستوني', short: 'بستوني', badgeClass: 'bg-slate-500/25 text-slate-100 border-slate-300/30' },
+    { symbol: 'Q♣', name: 'بنت السباتي', short: 'سباتي', badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' },
+  ] as const;
+
   const handleSaveBanat = () => {
     const res = calculateBanatDeltas({
       entries: banatEntries,
@@ -225,7 +233,14 @@ export function TrixView({
       onToast(res.error || 'تحقق من إدخال البنات', 'err');
       return;
     }
-    commitContract('banat', res.deltas, 'البنات الأربع');
+    const detail = banatEntries
+      .map((entry, idx) => {
+        const q = QUEENS_META[idx];
+        const tag = entry.doubled ? ` (دبل ${players[entry.doublerIdx]})` : '';
+        return `${q.short}: ${players[entry.eaterIdx]}${tag}`;
+      })
+      .join(' · ');
+    commitContract('banat', res.deltas, `البنات الأربع (${detail})`);
   };
 
   const handleSaveDinari = () => {
@@ -430,7 +445,7 @@ export function TrixView({
                         : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)]'
                     }`}
                   >
-                    {r === 'net' ? 'صافي (-75/-25)' : 'كامل (-150/-50)'}
+                    {r === 'net' ? 'صافي (-75/-25)' : 'كامل (-150/-50 بلا زيادة)'}
                   </button>
                 ))}
               </div>
@@ -763,9 +778,27 @@ export function TrixView({
                   selectedIdx={sheikhDoubler}
                   onSelect={setSheikhDoubler}
                   tone="emerald"
-                  badgeText="+75"
+                  badgeText={isSameSide(sheikhEater, sheikhDoubler, state.mode) ? undefined : '+75'}
                   ariaLabel="من دبّل الشيخ"
                 />
+                {isSameSide(sheikhEater, sheikhDoubler, state.mode) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-2.5 py-2 bg-[var(--accent-gold-soft)]/70 border border-[var(--accent-gold)]/35 text-[11px] font-semibold text-[var(--accent-gold)]">
+                    <span>
+                      {state.selfDoubleRule === 'full'
+                        ? 'دبل على نفسه: بياكلها -150 بدون زيادة (+75).'
+                        : 'دبل على نفسه (حالياً صافي -75).'}
+                    </span>
+                    {state.selfDoubleRule !== 'full' && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdate({ ...state, selfDoubleRule: 'full' })}
+                        className="px-2 py-0.5 rounded-lg bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold cursor-pointer"
+                      >
+                        خلّيها -150 بلا زيادة
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -779,7 +812,9 @@ export function TrixView({
           </div>
         ) : activeContract === 'banat' ? (
           <div className="space-y-3">
-            {banatEntries.map((entry, idx) => (
+            {banatEntries.map((entry, idx) => {
+              const queen = QUEENS_META[idx];
+              return (
               <div
                 key={idx}
                 className={`rounded-2xl p-3 border space-y-2.5 transition-all duration-200 ${
@@ -789,12 +824,15 @@ export function TrixView({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-lg bg-rose-500/20 text-rose-300 text-xs font-extrabold flex items-center justify-center num">
-                      {idx + 1}
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      dir="ltr"
+                      className={`h-7 px-2 rounded-lg border text-xs font-extrabold flex items-center justify-center shrink-0 ${queen.badgeClass}`}
+                    >
+                      {queen.symbol}
                     </span>
-                    <span className="text-xs font-bold">البنت #{idx + 1}</span>
-                    <span className="text-[11px] text-[var(--ink-muted)] num">
+                    <span className="text-xs font-bold truncate">{queen.name}</span>
+                    <span className="text-[11px] text-[var(--ink-muted)] num shrink-0">
                       ({entry.doubled ? '−50' : '−25'})
                     </span>
                   </div>
@@ -808,7 +846,7 @@ export function TrixView({
                       setBanatEntries(next);
                       if (nextDoubled) playSfx('double', sfxEnabled);
                     }}
-                    className={`h-8 px-3 rounded-lg border text-xs font-extrabold transition-all duration-200 active:scale-95 cursor-pointer ${
+                    className={`h-8 px-3 rounded-lg border text-xs font-extrabold transition-all duration-200 active:scale-95 cursor-pointer shrink-0 ${
                       entry.doubled
                         ? 'bg-[#e8b84b] border-[#f6d97e] text-[#1c1303] shadow-[0_4px_14px_-4px_rgba(232,184,75,0.6)] animate-chip-pop'
                         : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]'
@@ -816,6 +854,10 @@ export function TrixView({
                   >
                     {entry.doubled ? '×2 مدبّلة ✓' : 'دبل ×2'}
                   </button>
+                </div>
+
+                <div className="text-[11px] font-semibold text-[var(--ink-secondary)]">
+                  من أكل {queen.name}؟
                 </div>
 
                 <PlayerChipPicker
@@ -828,7 +870,7 @@ export function TrixView({
                   }}
                   tone="rose"
                   compact
-                  ariaLabel={`من أكل البنت ${idx + 1}`}
+                  ariaLabel={`من أكل ${queen.name}`}
                 />
 
                 {entry.doubled && (
@@ -844,13 +886,32 @@ export function TrixView({
                       }}
                       tone="emerald"
                       compact
-                      badgeText="+25"
+                      badgeText={isSameSide(entry.eaterIdx, entry.doublerIdx, state.mode) ? undefined : '+25'}
                       ariaLabel={`صاحب دبل البنت ${idx + 1}`}
                     />
+                    {isSameSide(entry.eaterIdx, entry.doublerIdx, state.mode) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 bg-[var(--accent-gold-soft)]/70 border border-[var(--accent-gold)]/35 text-[11px] font-semibold text-[var(--accent-gold)]">
+                        <span>
+                          {state.selfDoubleRule === 'full'
+                            ? 'دبل على نفسه: بياكلها -50 بدون زيادة (+25).'
+                            : 'دبل على نفسه (حالياً صافي -25).'}
+                        </span>
+                        {state.selfDoubleRule !== 'full' && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdate({ ...state, selfDoubleRule: 'full' })}
+                            className="px-2 py-0.5 rounded-lg bg-[var(--accent-gold)] text-[var(--accent-gold-ink)] font-bold cursor-pointer"
+                          >
+                            خلّيها -50 بلا زيادة
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
-            ))}
+              );
+            })}
             <button
               type="button"
               onClick={handleSaveBanat}

@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, BookmarkPlus, Crown, Delete, Download, GripVertical
 import type { HistoryEntry, SavedSquadProfile } from '../types/shilla';
 import { safeEvaluateExpression } from '../utils/gameRules';
 import { buildHistoryKingdomGroups, combinePartnerDeltas } from '../utils/statsAndRounds';
+import { syncAutoTeamNames } from '../utils/nameSync';
 
 function ModalFrame({
   title,
@@ -59,13 +60,15 @@ export function NamesModal({
   const [p, setP] = useState<[string, string, string, string]>(players);
   const [t, setT] = useState<[string, string]>(teams);
   const [presetName, setPresetName] = useState('');
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setP(players);
       setT(teams);
       setPresetName('');
     }
+    wasOpenRef.current = open;
   }, [open, players, teams]);
 
   if (!open) return null;
@@ -74,10 +77,13 @@ export function NamesModal({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onSave(
-            p.map((x, i) => x.trim() || `لاعب ${i + 1}`) as [string, string, string, string],
-            t.map((x, i) => x.trim() || `فريق ${i + 1}`) as [string, string]
+          const cleanPlayers = p.map((x, i) => x.trim() || `لاعب ${i + 1}`) as [string, string, string, string];
+          const cleanTeams = syncAutoTeamNames(
+            cleanPlayers,
+            t.map((x, i) => x.trim() || `فريق ${i + 1}`) as [string, string],
+            players,
           );
+          onSave(cleanPlayers, cleanTeams);
           onClose();
         }}
         className="space-y-4"
@@ -91,9 +97,11 @@ export function NamesModal({
               <input
                 value={name}
                 onChange={(e) => {
+                  const prevPlayers = [...p] as [string, string, string, string];
                   const next = [...p] as [string, string, string, string];
                   next[idx] = e.target.value;
                   setP(next);
+                  setT((curTeams) => syncAutoTeamNames(next, curTeams, prevPlayers));
                 }}
                 className="w-full h-10 px-3 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-sm"
               />
@@ -139,7 +147,11 @@ export function NamesModal({
                   const cleanName = presetName.trim();
                   if (!cleanName) return;
                   const cleanPlayers = p.map((x, i) => x.trim() || `لاعب ${i + 1}`) as [string, string, string, string];
-                  const cleanTeams = t.map((x, i) => x.trim() || `فريق ${i + 1}`) as [string, string];
+                  const cleanTeams = syncAutoTeamNames(
+                    cleanPlayers,
+                    t.map((x, i) => x.trim() || `فريق ${i + 1}`) as [string, string],
+                    players,
+                  );
                   onSavePreset(cleanName, cleanPlayers, cleanTeams);
                   setPresetName('');
                 }}
